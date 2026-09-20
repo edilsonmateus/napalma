@@ -1,0 +1,13 @@
+.explore-venue-search > label { display: block; font-weight: 700; margin-bottom: 8px; }
+.explore-venue-search .search-input { width: 100%; box-sizing: border-box; }
+.explore-venue-search [role="status"] { font-size: 13px; color: #c5c1cd; }
+.explore-venue-results { list-style: none; padding: 0; margin: 10px 0 0; max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
+.explore-venue-results li + li { border-top: 1px solid rgba(255,255,255,.1); }
+.explore-venue-results a { display: flex; align-items: center; gap: 12px; padding: 12px 6px; color: #f3f0f6; text-decoration: none; border-radius: 6px; }
+.explore-venue-results a:hover { background: rgba(255,255,255,.07); }
+.explore-venue-results a:focus-visible { outline: 2px solid #ffad55; outline-offset: -2px; }
+.explore-venue-results a > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.explore-venue-results strong, .explore-venue-results small { display: block; }
+.explore-venue-results small { margin-top: 4px; color: #c5c1cd; }
+.explore-venue-photo { width: 48px; height: 48px; flex: 0 0 48px; display: grid; place-items: center; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,.08); }
+.explore-venue-photo img { width: 100%; height: 100%; object-fit: cover; }

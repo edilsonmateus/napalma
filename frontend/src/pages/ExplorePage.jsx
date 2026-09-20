@@ -14,6 +14,7 @@ import {
 import AdSlotCard from "../components/ads/AdSlotCard";
 import AdSlotCarousel from "../components/ads/AdSlotCarousel";
 import VerifiedBadge from "../components/common/VerifiedBadge";
+import ExploreVenueSearch from "../components/common/ExploreVenueSearch";
 import { buildGoogleMapsLink, buildUberLink, buildWazeLink } from "../utils/maps";
 import { getAudienceBadges } from "../utils/eventAudienceBadges";
 import { trackAnalyticsEvent } from "../services/analytics.service";
@@ -810,8 +811,9 @@ export default function ExplorePage() {
       ) : null}
       {showFilterSheet ? (
         <ExploreSheet title="Filtros" onClose={() => setShowFilterSheet(false)}>
+          <ExploreVenueSearch onSelect={() => setShowFilterSheet(false)} />
           <div className="explore-sheet-section">
-            <h4>Busca</h4>
+            <h4>Filtrar programação</h4>
             <input
               className="search-input"
               placeholder="Buscar casa, bairro, região ou samba..."
