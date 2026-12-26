@@ -2148,6 +2148,20 @@ model AcquisitionCandidateEvidence {
   @@index([sourceId, observedAt])
 }
 
+model AcquisitionCaptureBatch {
+  id         String   @id @default(uuid())
+  status     String   @default("running")
+  fromDate   String
+  toDate     String
+  total      Int      @default(0)
+  processed  Int      @default(0)
+  results    Json     @default("[]")
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([createdAt])
+}
+
 model AcquisitionCaptureRun {
   id          String   @id @default(uuid())
   sourceId    String

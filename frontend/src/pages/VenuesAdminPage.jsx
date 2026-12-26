@@ -5,6 +5,7 @@ import VerifiedBadge from "../components/common/VerifiedBadge";
 import "../styles/house-active-context.css";
 import ImpactSummaryPanel from "../components/admin/ImpactSummaryPanel";
 import AcquisitionAdminPanel from "./admin/AcquisitionAdminPanel";
+import GarimpeiroAdminPanel from "./admin/GarimpeiroAdminPanel";
 import BackLink from "../components/common/BackLink";
 import useClaimLegalAcknowledgement from "../hooks/useClaimLegalAcknowledgement";
 import { claimIsActive } from "../utils/claimStatus";
@@ -695,6 +696,8 @@ export default function VenuesAdminPage() {
   const showClaims = isAdmin && effectiveSection === "claims";
   const showAdminRegions = isAdmin && effectiveSection === "regions";
   const showAcquisition = isAdmin && effectiveSection === "acquisition";
+  const showGarimpeiro = isAdmin && effectiveSection === "garimpeiro";
+  const showStandalonePanel = showAcquisition || showGarimpeiro || effectiveSection === "impact";
   const showImpact = effectiveSection === "impact";
   const showHouseClaims = isHouseRole && effectiveSection === "claims";
   const showHouseProfile = isHouseRole && effectiveSection === "profile";
@@ -2025,11 +2028,12 @@ export default function VenuesAdminPage() {
             {isAdmin ?<button className={`chip ${activeSection === "managers" ?"active" : ""}`} onClick={() => setSearchParams({ section: "managers" })}>Produtores</button> : null}
             {isAdmin ?<button className={`chip ${activeSection === "regions" ?"active" : ""}`} onClick={() => setSearchParams({ section: "regions" })}>Regiões</button> : null}
             {isAdmin ?<button className={`chip ${activeSection === "acquisition" ?"active" : ""}`} onClick={() => setSearchParams({ section: "acquisition" })}>Aquisição</button> : null}
+            {isAdmin ? <button className={`chip ${activeSection === "garimpeiro" ? "active" : ""}`} onClick={() => setSearchParams({ section: "garimpeiro" })}>Garimpeiro</button> : null}
             {isAdmin ?<button className={`chip ${activeSection === "claims" ?"active" : ""}`} onClick={() => setSearchParams({ section: "claims" })}>Reivindicações</button> : null}
             <button className="chip" onClick={clearAdminFilters}>Limpar filtros</button>
           </aside>
           <div className="ads-content">
-            {!showAcquisition && !showImpact ? <div className="chip-row admin-filter-row">
+            {!showStandalonePanel ? <div className="chip-row admin-filter-row">
               <button className={`chip ${regionFilter === "" ?"active" : ""}`} onClick={() => setRegionFilter("")}>Todas</button>
               {regions.map((region) => (
                 <button key={region} className={`chip ${regionFilter === region ?"active" : ""}`} onClick={() => setRegionFilter(region)}>
@@ -2038,7 +2042,7 @@ export default function VenuesAdminPage() {
               ))}
             </div> : null}
 
-            {!showAcquisition && !showImpact ? <div className="admin-kpis">
+            {!showStandalonePanel ? <div className="admin-kpis">
               {showVenues ?<article className="clean-card"><h4>Casas</h4><p>{filteredVenues.length}</p></article> : null}
               {showArtists ?<article className="clean-card"><h4>Artistas</h4><p>{filteredArtists.length}</p></article> : null}
               {showEvents ?<article className="clean-card"><h4>Eventos</h4><p>{filteredEvents.length}</p></article> : null}
@@ -2053,6 +2057,7 @@ export default function VenuesAdminPage() {
               {showOverview ?<article className="clean-card"><h4>Conversão (30d)</h4><p>{audienceSummary?.global?.conversionRate ?? 0}%</p></article> : null}
             </div> : null}
             {showAcquisition ? <AcquisitionAdminPanel onToast={showToast} /> : null}
+            {showGarimpeiro ? <GarimpeiroAdminPanel onToast={showToast} /> : null}
             {showImpact ? (
               <ImpactSummaryPanel
                 title="Impacto 77Gira"
@@ -2138,7 +2143,7 @@ export default function VenuesAdminPage() {
         </div>
       )}
 
-      <div className={`admin-section-stack${isHouseRole ?" house-section-stack" : ""}${isHouseRole && (showOverview || showEvents) ?" no-divider" : ""}${isHouseProgramaçãoClean ?" house-events-focus" : ""}${showAcquisition || showImpact ?" acquisition-stack-hidden" : ""}`}>
+      <div className={`admin-section-stack${isHouseRole ?" house-section-stack" : ""}${isHouseRole && (showOverview || showEvents) ?" no-divider" : ""}${isHouseProgramaçãoClean ?" house-events-focus" : ""}${showStandalonePanel ?" acquisition-stack-hidden" : ""}`}>
       {showVenues && isProducer ?(
         <article className="danger-zone-card">
           <h3>Zona de Perigo</h3>

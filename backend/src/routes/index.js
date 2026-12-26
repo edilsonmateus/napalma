@@ -86,7 +86,7 @@ import {
 import { createAcquisitionVenueDraft, verifyAcquisitionLeadIdentity } from "../controllers/acquisitionProfile.controller.js";
 import { getAcquisitionVenuesToMonitor, listAcquisitionEventCandidates, publishAcquisitionEventCandidate, reviewAcquisitionEventCandidate, searchAcquisitionExistingEvents, submitAcquisitionEventCandidates, withdrawAcquisitionEventCandidate } from "../controllers/eventCandidates.controller.js";
 import { createAcquisitionDefaultPoster, listAcquisitionDefaultPosters, updateAcquisitionDefaultPoster } from "../controllers/acquisitionDefaultPosters.controller.js";
-import { runAcquisitionSourceManual } from "../controllers/acquisitionCapture.controller.js";
+import { latestAcquisitionBatch, runAcquisitionLeadCapture, runAcquisitionSourceManual, startAcquisitionBatch } from "../controllers/acquisitionCapture.controller.js";
 import { createClaimRequest, decideClaim, getOperationsClaimDetail, listClaims, listMyClaims, listOperationsClaims } from "../controllers/claims.controller.js";
 import { getOperationsModerationQueue, getOperationsSettingsOverview, listOperationsAccessGrants, setOperationsAccessGrant } from "../controllers/operations.controller.js";
 import { getOperationsConfirmationOptions, getOperationsRegistrationOptions, getOperationsWebAuthnStatus, verifyOperationsConfirmation, verifyOperationsRegistration } from "../controllers/operationsWebauthn.controller.js";
@@ -355,6 +355,9 @@ router.get("/acquisition/default-posters", ...canManageAcquisition, listAcquisit
 router.post("/acquisition/default-posters", ...canManageAcquisition, uploadLimiter, imageUpload.single("file"), createAcquisitionDefaultPoster);
 router.patch("/acquisition/default-posters/:id", ...canManageAcquisition, updateAcquisitionDefaultPoster);
 router.post("/acquisition/event-sources/:sourceId/run-manual", ...canManageAcquisition, runAcquisitionSourceManual);
+router.post("/acquisition/leads/:id/event-capture", ...canManageAcquisition, runAcquisitionLeadCapture);
+router.get("/acquisition/capture-batch", ...canManageAcquisition, latestAcquisitionBatch);
+router.post("/acquisition/capture-batch", ...canManageAcquisition, startAcquisitionBatch);
 router.get("/acquisition/analytics", ...canManageAcquisition, getAcquisitionAnalytics);
 router.post("/acquisition/leads", ...canManageAcquisition, createAcquisitionLead);
 router.post("/acquisition/leads/:id/event-sources", ...canManageAcquisition, createAcquisitionEventSource);

@@ -8,14 +8,18 @@ import { recordAuditEvent } from "../services/audit.service.js";
 import { acquisitionLeadIdentityConflicts } from "../services/acquisitionVenueIdentity.service.js";
 import { acquisitionPublicationEnabled, publishAcquisitionCandidate, withdrawAcquisitionCandidate } from "../services/acquisitionPublication.service.js";
 import { acquisitionCurationView } from "../services/acquisitionCurationView.service.js";
+import { acquisitionDateSchema, isAcquisitionWeekend } from "../services/acquisitionCapturePeriod.service.js";
 
 const listSchema = z.object({
   leadId: z.string().uuid().optional(),
   status: z.string().max(40).optional(),
   view: z.enum(["all", "new", "automated", "exceptions"]).default("all"),
+  fromDate: acquisitionDateSchema.optional(),
+  toDate: acquisitionDateSchema.optional(),
+  weekendOnly: z.enum(["true", "false"]).optional().transform((value) => value === "true"),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0)
-}).refine((query) => query.view === "all" || query.leadId, { message: "Informe a oportunidade para filtrar a curadoria.", path: ["leadId"] });
+}).refine(({ fromDate, toDate }) => !fromDate || !toDate || fromDate <= toDate, { message: "Período inválido.", path: ["toDate"] });
 const monitorSchema = z.object({ limit: z.coerce.number().int().min(1).max(100).default(50), offset: z.coerce.number().int().min(0).default(0) });
 const existingSchema = z.object({ leadId: z.string().uuid(), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) });
 const editorialReviewSchema = z.object({
@@ -56,10 +60,11 @@ export async function searchAcquisitionExistingEvents(req, res, next) {
 
 export async function listAcquisitionEventCandidates(req, res, next) {
   try {
-    const { leadId, status, view, limit, offset } = listSchema.parse(req.query);
+    const { leadId, status, view, limit, offset, fromDate, toDate, weekendOnly } = listSchema.parse(req.query);
     const where = {
       ...(leadId ? { leadId } : {}),
       ...(status ? { processingStatus: status } : {}),
+      ...(fromDate || toDate ? { eventDate: { gte: fromDate, lte: toDate } } : {}),
       ...(view === "automated" ? { publishedEvent: { isNot: null } } :
         view === "all" ? {} : { publishedEvent: { is: null } })
     };
@@ -77,21 +82,23 @@ export async function listAcquisitionEventCandidates(req, res, next) {
         evidences: { select: { id: true, sourceId: true, sourceUrl: true, observedAt: true, confidence: true, excerpt: true, source: { select: { type: true, eligibilityStatus: true, blockedByAdmin: true } } } }
     };
     const classify = view === "new" || view === "exceptions";
+    const filterBeforePagination = classify || weekendOnly;
     const collected = [];
-    let scanned = classify ? 0 : offset;
-    let matched = classify ? 0 : offset;
-    const batchSize = classify ? 100 : limit + 1;
+    let scanned = filterBeforePagination ? 0 : offset;
+    let matched = scanned;
+    const batchSize = filterBeforePagination ? 100 : limit + 1;
     while (collected.length <= limit) {
       const batch = await prisma.acquisitionEventCandidate.findMany({
         where, include, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: scanned, take: batchSize
       });
       scanned += batch.length;
       for (const { lead, ...item } of batch) {
+        if (weekendOnly && !isAcquisitionWeekend(item.eventDate)) continue;
         const readiness = assessCandidateReadiness(item, lead, acquisitionLeadIdentityConflicts(lead, identityLeads), now);
         const curationView = acquisitionCurationView(item, readiness);
         if (classify && curationView !== view) continue;
         if (matched++ < offset) continue;
-        collected.push({ ...item, publicationEnabled, readiness, curationView });
+        collected.push({ ...item, venueName: lead.venueName, publicationEnabled, readiness, curationView });
         if (collected.length > limit) break;
       }
       if (batch.length < batchSize) break;

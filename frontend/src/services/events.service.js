@@ -563,9 +563,14 @@ export async function deleteAcquisitionEventSource(leadId, sourceId) {
   await api.delete(`/acquisition/leads/${leadId}/event-sources/${sourceId}`);
 }
 
-export async function runAcquisitionSourceManual(sourceId) {
-  const { data } = await api.post(`/acquisition/event-sources/${sourceId}/run-manual`);
-  return data;
+export async function startGarimpeiroBatch(period) {
+  const { data } = await api.post("/acquisition/capture-batch", period);
+  return data.item;
+}
+
+export async function getLatestGarimpeiroBatch() {
+  const { data } = await api.get("/acquisition/capture-batch");
+  return data.item;
 }
 
 export async function verifyAcquisitionVenueIdentity(leadId, sourceId) {

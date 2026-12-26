@@ -86,7 +86,6 @@ import {
   updateAdCreative,
   updateAcquisitionLead,
   updateAcquisitionEventSource,
-  runAcquisitionSourceManual,
   verifyAcquisitionVenueIdentity,
   reviewAcquisitionEventCandidate,
   curateAcquisitionEventCandidate,
@@ -448,11 +447,11 @@ export function useAcquisitionLeadsQuery(params = {}, enabled = true) {
   });
 }
 
-export function useAcquisitionEventCandidatesQuery(leadId, { view = "all", offset = 0 } = {}) {
+export function useAcquisitionEventCandidatesQuery(leadId, { view = "all", offset = 0, fromDate, toDate, weekendOnly, global = false } = {}) {
   return useQuery({
-    queryKey: ["acquisition-event-candidates", leadId, view, offset],
-    queryFn: () => getAcquisitionEventCandidates({ leadId, view, offset, limit: 10 }),
-    enabled: Boolean(leadId)
+    queryKey: ["acquisition-event-candidates", leadId, view, offset, fromDate, toDate, weekendOnly],
+    queryFn: () => getAcquisitionEventCandidates({ leadId: leadId || undefined, view, offset, fromDate, toDate, weekendOnly, limit: 10 }),
+    enabled: global || Boolean(leadId)
   });
 }
 
@@ -643,11 +642,6 @@ export function useUpdateAcquisitionEventSourceMutation() {
 export function useDeleteAcquisitionEventSourceMutation() {
   const queryClient = useQueryClient();
   return useMutation({ mutationFn: ({ leadId, sourceId }) => deleteAcquisitionEventSource(leadId, sourceId), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] }) });
-}
-
-export function useRunAcquisitionSourceManualMutation() {
-  const queryClient = useQueryClient();
-  return useMutation({ mutationFn: runAcquisitionSourceManual, onSettled: () => { queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] }); queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] }); } });
 }
 
 export function useVerifyAcquisitionVenueIdentityMutation() {

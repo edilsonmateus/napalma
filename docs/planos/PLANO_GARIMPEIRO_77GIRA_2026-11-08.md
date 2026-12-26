@@ -250,6 +250,21 @@ Antes de cada etapa: reler as quatro referências iniciais, revalidar premissas 
 3. Preparar o piloto controlado em produção após aprovação. A rota atual bloqueia publicação em produção. A configuração de produção deve nascer desligada, limitar o piloto às casas aprovadas e ter migração, desativação e procedimento de retirada conferidos em homologação. As ilustrações definitivas precisam estar em mídia acessível pela produção.
 4. Antes de executar sem supervisão, integrar a classificação semântica prevista, agendamento, alertas de fonte e registro de custo. MCP é adaptador posterior. A retirada da programação demonstrativa depende da cobertura real após a estabilização.
 
+### Período do garimpo manual
+
+- Na aba **Garimpeiro**, **Garimpar eventos** consulta 7, 15 ou 30 dias, incluindo hoje no fuso de São Paulo. O período personalizado aceita até 90 dias.
+- A coleta por oportunidade divide o intervalo por mês. Consulta as agendas mensais cadastradas e elegíveis do conector da Vila do Samba e confere o mês e o ano apresentados por cada página. Se uma agenda estiver ausente, indisponível ou fora do período, o resultado mostra o trecho pendente. Cada trecho consultado indica o número de eventos extraídos e a data do último anúncio encontrado no intervalo, quando disponível.
+- **Fim de semana**, em **Eventos encontrados**, filtra os candidatos salvos de sexta a domingo dentro do período em exibição. Alterar o filtro ou limpar o período consulta somente os registros já salvos. As fontes gerais e o agendamento seguem como etapas posteriores.
+
+### Aba administrativa Garimpeiro
+
+1. Criar **Garimpeiro** no mesmo nível de **Aquisição**, com as mesmas permissões administrativas das rotas de curadoria. Aquisição concentra o funil comercial. Garimpeiro concentra as fontes por casa, as artes padrão, a coleta e a fila editorial. As duas abas usam as mesmas oportunidades, sem duplicar casas ou evidências.
+2. No Dev, oferecer uma coleta em lote por período, usando as agendas mensais cadastradas e elegíveis das casas com conector disponível e sem gestão oficial. Registrar o andamento e a cobertura por casa e mês, conservar resultados parciais e permitir voltar à aba durante a execução. Uma nova rodada reutiliza a deduplicação e os intervalos de consulta por fonte.
+3. Exibir uma fila central paginada com casa, data, horário, fontes, evidências e pendências. Permitir filtros por casa, período, fim de semana e situação editorial. Reutilizar os controles de revisão e de publicação de teste, que dependem das validações do backend e da configuração local.
+4. Em etapa posterior, acrescentar o catálogo de fontes gerais aprovadas, testar outra casa e validar em homologação a publicação controlada, a retirada e o bloqueio de reimportação. Agendamento recorrente e liberação em produção dependem dessas validações.
+
+Validação no localhost: a rodada de 25/12/2026 a 03/01/2027 processou cinco candidatos da agenda de dezembro da Vila do Samba e registrou a pendência de janeiro. O navegador recuperou a rodada ao retornar à aba e exibiu a fila central com o filtro de fim de semana. A execução em segundo plano desta etapa usa o processo da API. Se ele for interrompido, os resultados já registrados ficam disponíveis e a rodada pode ser iniciada novamente após o prazo de detecção da interrupção.
+
 ### Artes padrão para eventos de fonte pública
 
 - Em **Aquisição → Artes padrão de eventos públicos**, o administrador pode enviar várias artes, conferir as miniaturas e ativar ou desativar cada uma. O banco guarda a URL, o estado e o controle de uso. O upload aceita JPG, PNG e WebP de até 5 MB por arquivo, converte para WebP e guarda os arquivos no localhost durante o desenvolvimento ou no Cloudflare R2 em produção. Para a capa da timeline, o tamanho recomendado é 1080 × 1350 px (4:5).

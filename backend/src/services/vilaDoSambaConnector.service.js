@@ -16,14 +16,20 @@ function isVenueClosureNotice(title) {
   return /^(?:(?:estamos|estaremos|casa) )?fechad[oa]s?(?: para o natal)?$/.test(label);
 }
 
-export function supportsVilaDoSambaSource(source, lead) {
+export function vilaDoSambaSourceMonth(source, lead) {
   try {
     const url = new URL(source.url);
-    return source.type === "official_agenda"
+    if (source.type === "official_agenda"
       && url.hostname.replace(/^www\./, "") === "viladosamba.com.br"
-      && /^\/agenda-[a-z-]+(?:\.html)?\/?$/.test(url.pathname)
-      && plain(lead.venueName) === "vila do samba";
-  } catch { return false; }
+      && plain(lead.venueName) === "vila do samba") {
+      return MONTHS.get(url.pathname.match(/^\/agenda-([a-z]+)(?:\.html)?\/?$/)?.[1]) ?? null;
+    }
+  } catch { /* Ignore malformed source URLs. */ }
+  return null;
+}
+
+export function supportsVilaDoSambaSource(source, lead) {
+  return vilaDoSambaSourceMonth(source, lead) !== null;
 }
 
 export function extractVilaDoSambaCandidates(html, { source, lead, observedAt, fromDate, toDate }) {
@@ -39,6 +45,7 @@ export function extractVilaDoSambaCandidates(html, { source, lead, observedAt, f
   const saturdayPagodeTimeIsExplicit = pageText.includes("sabados na vila do samba")
     && /a noite a partir das 22 horas apresentamos o grupo\s*pagode dos meninos/.test(pageText);
   const events = [];
+  let lastListedDate = null;
   for (const card of cards) {
     const element = $(card);
     const titleHtml = element.find(".titulo-evento").first().html()?.replace(/<br\s*\/?\s*>/gi, " ") || "";
@@ -49,6 +56,7 @@ export function extractVilaDoSambaCandidates(html, { source, lead, observedAt, f
     const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     if (new Date(`${date}T12:00:00Z`).toISOString().slice(0, 10) !== date) continue;
     if (date < fromDate || date > toDate) continue;
+    if (!lastListedDate || date > lastListedDate) lastListedDate = date;
     // Keep business closures out of event ingestion. This does not cancel existing events.
     if (isVenueClosureNotice(title)) continue;
     const saturdayPagode = saturdayPagodeTimeIsExplicit && plain(title) === "pagode dos meninos" && new Date(`${date}T12:00:00Z`).getUTCDay() === 6;
@@ -66,5 +74,5 @@ export function extractVilaDoSambaCandidates(html, { source, lead, observedAt, f
       missingFields: [...(saturdayPagode ? [] : ["startTime"]), "endTime", "artists", "price"]
     });
   }
-  return { itemsFound: cards.length, events };
+  return { itemsFound: cards.length, events, year, month, lastListedDate };
 }
