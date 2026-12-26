@@ -15,6 +15,7 @@ function mapRadarEvent(markedEvent) {
     id: event.id,
     artistId: event.artists[0]?.artist.id ?? null,
     title: event.title,
+    origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
     artist: event.artists[0]?.artist.name ?? "",
     artistVerified: Boolean(event.artists[0]?.artist?.isVerified),
     venue: event.venue.name,

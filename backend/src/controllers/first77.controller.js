@@ -440,6 +440,10 @@ export async function request77FirstKit(req, res, next) {
       return res.status(403).json({ error: "forbidden", message: "Você não pode gerar kit deste evento." });
     }
 
+    if (event.origin === "automated") {
+      return res.status(409).json({ error: "automated_event_not_supported", message: "A programação encontrada em fonte pública não pode gerar kit 77First." });
+    }
+
     const regionMeta = event.venue.region
       ? await prisma.region.findFirst({
           where: {

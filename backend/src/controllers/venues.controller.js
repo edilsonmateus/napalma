@@ -15,7 +15,7 @@ import { recordAuditEvent } from "../services/audit.service.js";
 const querySchema = z.object({
   region: z.string().trim().min(1).optional(),
   q: z.string().trim().min(1).optional(),
-  scope: z.enum(["managed", "public"]).optional()
+  scope: z.enum(["managed", "public", "claim"]).optional()
 });
 
 const operationsVenuesSchema = z.object({
@@ -252,6 +252,10 @@ function mapVenuePayload(venue) {
     },
     openDays: venue.openDays ?? [],
     visibilityStatus: venue.visibilityStatus,
+    creationOrigin: venue.creationOrigin || "standard",
+    profileClaimStatus: venue.creationOrigin === "garimpeiro"
+      ? (venue.managerUserId || venue._count?.managerAccesses || venue.managerAccesses?.length ? "claimed" : "unclaimed")
+      : null,
     eventsCount: venue._count?.events ?? 0,
     hasPublishedMenu: venue.menu?.status === "published"
   };
@@ -495,13 +499,16 @@ export async function updateAdminVenueVisibility(req, res, next) {
     const payload = visibilityUpdateSchema.parse(req.body);
     const now = new Date();
     const result = await prisma.$transaction(async (tx) => {
-      const venue = await tx.venue.findUnique({ where: { id }, select: { id: true, name: true, visibilityStatus: true, visibilityChangedAt: true } });
+      const venue = await tx.venue.findUnique({ where: { id }, select: { id: true, name: true, visibilityStatus: true, visibilityChangedAt: true, creationOrigin: true, managerUserId: true, _count: { select: { managerAccesses: true } } } });
       if (!venue) return { status: 404, error: "venue_not_found" };
       if (venue.visibilityStatus !== payload.expectedStatus) {
         return { status: 409, error: "visibility_state_changed", currentStatus: venue.visibilityStatus };
       }
       if (venue.visibilityStatus === payload.status) {
         return { status: 200, item: { id: venue.id, name: venue.name, visibility: { status: venue.visibilityStatus, changedAt: null }, changed: false, cancelledReminders: 0 } };
+      }
+      if (venue.creationOrigin === "garimpeiro" && payload.status === "published" && !venue.managerUserId && !venue._count.managerAccesses) {
+        return { status: 409, error: "garimpeiro_publication_disabled", message: "O perfil ainda não tem um responsável com acesso aprovado.", currentStatus: venue.visibilityStatus };
       }
       if (!canTransitionVenueVisibility(venue.visibilityStatus, payload.status)) {
         return { status: 409, error: "invalid_visibility_transition", currentStatus: venue.visibilityStatus };
@@ -550,7 +557,7 @@ export async function updateAdminVenueVisibility(req, res, next) {
     });
 
     if (result.status === 404) return res.status(404).json({ error: result.error, message: "Casa de samba nao encontrada." });
-    if (result.status === 409) return res.status(409).json({ error: result.error, currentStatus: result.currentStatus });
+    if (result.status === 409) return res.status(409).json({ error: result.error, message: result.message, currentStatus: result.currentStatus });
     return res.json({ item: result.item });
   } catch (error) {
     next(error);
@@ -570,7 +577,7 @@ export async function getVenueById(req, res, next) {
           select: { userId: true }
         },
         _count: {
-          select: { events: true }
+          select: { events: true, managerAccesses: true }
         },
         menu: { select: { status: true } }
       }
@@ -607,11 +614,12 @@ export async function getVenueById(req, res, next) {
 export async function listVenues(req, res, next) {
   try {
     const { region, q, scope } = querySchema.parse(req.query);
+    if (scope === "claim" && !req.user) return res.status(401).json({ message: "Entre na sua conta para solicitar acesso." });
     const isVenueManager = req.user?.role === "venue_manager";
     const isProducer = req.user?.role === "producer";
     const filters = [];
     const canUseManagedScope = ["admin", "producer", "venue_manager"].includes(req.user?.role);
-    const useManagedScope = canUseManagedScope && scope !== "public";
+    const useManagedScope = canUseManagedScope && scope !== "public" && scope !== "claim";
 
     if (isProducer && useManagedScope) {
       filters.push({
@@ -645,7 +653,12 @@ export async function listVenues(req, res, next) {
       });
     }
 
-    if (!useManagedScope) {
+    if (scope === "claim") {
+      filters.push({ OR: [
+        publicVenueWhere(),
+        { visibilityStatus: "draft", creationOrigin: "garimpeiro", acquisitionLead: { isNot: null } }
+      ] });
+    } else if (!useManagedScope) {
       filters.push(publicVenueWhere());
     }
 
@@ -654,13 +667,19 @@ export async function listVenues(req, res, next) {
       include: {
         menu: { select: { status: true } },
         _count: {
-          select: { events: true }
+          select: { events: true, managerAccesses: true }
         }
       },
       orderBy: [{ region: "asc" }, { name: "asc" }]
     });
 
-    res.json({ items: items.map(useManagedScope ? mapVenuePayload : mapPublicVenuePayload) });
+    res.json({ items: items.map((venue) => {
+      if (scope === "claim" && venue.visibilityStatus === "draft") {
+        const { id, name, neighborhood, region, city } = venue;
+        return { id, name, neighborhood, region, city };
+      }
+      return useManagedScope ? mapVenuePayload(venue) : mapPublicVenuePayload(venue);
+    }) });
   } catch (error) {
     next(error);
   }

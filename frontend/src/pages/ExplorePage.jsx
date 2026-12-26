@@ -184,6 +184,7 @@ function ExploreSheet({ title, children, onClose }) {
 }
 
 function getEventInterval(startsAt, endsAt) {
+  if (!endsAt) return null;
   const start = new Date(startsAt).getTime();
   let end = new Date(endsAt).getTime();
   if (Number.isNaN(start) || Number.isNaN(end)) return null;
@@ -459,9 +460,10 @@ export default function ExplorePage() {
     const q = debouncedQuery.trim().toLowerCase();
     const rows = [];
     for (const event of events) {
-      const interval = getEventInterval(event.startsAt, event.endsAt);
-      if (!interval) continue;
-      const { start: time, end: endTime } = interval;
+      const time = new Date(event.startsAt).getTime();
+      const interval = event.endsAt ? getEventInterval(event.startsAt, event.endsAt) : null;
+      if (Number.isNaN(time) || (event.endsAt && !interval)) continue;
+      const endTime = interval?.end ?? time;
       if (endTime <= nowMs) continue;
       const venue = venueByName.get(String(event.venue || "").toLowerCase());
       if (!venue) continue;
@@ -470,7 +472,7 @@ export default function ExplorePage() {
         const haystack = `${venue.name} ${venue.neighborhood} ${venue.region} ${event.title} ${event.artist}`.toLowerCase();
         if (!haystack.includes(q)) continue;
       }
-      const isLiveNow = time <= nowMs && nowMs < endTime;
+      const isLiveNow = Boolean(interval) && time <= nowMs && nowMs < endTime;
       rows.push({ key: event.id, venue, event, nextEvent: event, isLiveNow });
     }
     return rows.sort((a, b) => new Date(a.nextEvent.startsAt).getTime() - new Date(b.nextEvent.startsAt).getTime());
@@ -1095,7 +1097,7 @@ export default function ExplorePage() {
                     {eventItem.posterImageUrl ? (
                       <img
                         src={resolveMediaUrl(eventItem.posterImageUrl)}
-                        alt={`Cartaz de ${eventItem.title}`}
+                        alt={eventItem.origin === "automated" ? "Ilustração do evento" : `Cartaz de ${eventItem.title}`}
                         className="venue-flow-cover-img"
                         loading={groupIndex === 0 && itemIndex === 0 ? "eager" : "lazy"}
                         decoding="async"
@@ -1103,7 +1105,7 @@ export default function ExplorePage() {
                       />
                     ) : (
                       <div className="event-poster-fallback" aria-hidden="true">
-                        <span>77Gira</span>
+                        <span>{eventItem.origin === "automated" ? "77Gira · Ilustrativo" : "77Gira"}</span>
                         <strong>{eventItem.title}</strong>
                       </div>
                     )}
@@ -1150,8 +1152,9 @@ export default function ExplorePage() {
                       <ArrowUpRight className="venue-profile-link-indicator" size={15} strokeWidth={1.8} aria-hidden="true" />
                     </Link>
                     <p className="meta-line venue-neighborhood-line">{venue.neighborhood}</p>
+                    {eventItem.origin === "automated" ? <small className="event-origin-note">Programação encontrada em fonte pública</small> : null}
                     {!isLiveNow ? (
-                      <small className="meta-line event-starts-line"><CalendarClock size={14} /> Começa às {formatHour(eventItem.startsAt)} • {formatDayMonth(eventItem.startsAt)}</small>
+                      <small className="meta-line event-starts-line"><CalendarClock size={14} /> Começa às {formatHour(eventItem.startsAt)} • {formatDayMonth(eventItem.startsAt)}{!eventItem.endsAt ? " · término não informado" : ""}</small>
                     ) : (
                       <small className="meta-line event-live-inline"><span className="live-dot" /><strong>Tá rolando</strong><span>termina às {formatHour(eventItem.endsAt)}</span></small>
                     )}

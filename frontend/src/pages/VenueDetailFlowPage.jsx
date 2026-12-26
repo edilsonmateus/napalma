@@ -31,6 +31,7 @@ function formatHour(value) {
 function getLiveStatus(startsAt, endsAt) {
   const now = Date.now();
   const start = new Date(startsAt).getTime();
+  if (!endsAt) return now < start ? { label: "Programado", tone: "programmed" } : { label: "Início informado; término desconhecido", tone: "neutral" };
   const end = new Date(endsAt).getTime();
   if (Number.isNaN(start) || Number.isNaN(end)) return { label: "", tone: "neutral" };
   if (now < start) {
@@ -144,6 +145,9 @@ export default function VenueDetailFlowPage() {
           <span>{venue.name}</span>
           {venue.goldPartner ? <VerifiedBadge className="artist-verified-dot gold-partner-badge" title="Casa Gold Partner" iconSrc="/goldenVerificado.svg" /> : null}
         </h2>
+        {venue.creationOrigin === "garimpeiro" && venue.profileClaimStatus === "unclaimed" ? (
+          <p className="decision-artist">Perfil reunido pelo 77Gira a partir de informações públicas. A casa ainda não reivindicou este perfil.</p>
+        ) : null}
         <p className="decision-artist">{venue.description || "Casa de samba em destaque na região."}</p>
         <div className="decision-meta">
           <div className="venue-location-muted">
@@ -223,7 +227,8 @@ export default function VenueDetailFlowPage() {
                   ) : null}
                 </div>
                 {event.priceSecondaryLabel ? <small className="meta-line">{event.priceSecondaryLabel}</small> : null}
-                <small className="meta-line">Começa {formatHour(event.startsAt)} - Termina {formatHour(event.endsAt)}</small>
+                {event.origin === "automated" ? <small className="meta-line">Programação encontrada em fonte pública</small> : null}
+                <small className="meta-line">Começa {formatHour(event.startsAt)} - {event.endsAt ? `Termina ${formatHour(event.endsAt)}` : "Término não informado"}</small>
                 {getAudienceBadges(event).length > 0 ? (
                   <div className="event-audience-row">
                     {getAudienceBadges(event).map((badge) => (

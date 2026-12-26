@@ -98,6 +98,7 @@ function eventPayload(event) {
   return {
     id: event.id,
     title: event.title,
+    origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
     startsAt: event.startDate,
     endsAt: event.endDate,
     status: event.status,

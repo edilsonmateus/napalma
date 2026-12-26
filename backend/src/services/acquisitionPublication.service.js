@@ -1,0 +1,113 @@
+import { assessCandidateReadiness } from "./acquisitionCandidateReadiness.service.js";
+import { acquisitionLeadIdentityConflicts } from "./acquisitionVenueIdentity.service.js";
+import { editorialWithCurrentReview } from "./acquisitionEditorial.service.js";
+import { assessCandidateMatches, localDateAndTime } from "./acquisitionCandidateMatching.service.js";
+import { eventCandidateSchema, findEventsOnCandidateDate, sourceMatchesEvidence } from "./eventCandidateIngestion.service.js";
+import { GARIMPEIRO_PROFILE_ORIGIN } from "./acquisitionProfilePreparation.service.js";
+
+export function acquisitionPublicationEnabled() {
+  return process.env.NODE_ENV !== "production" && process.env.GARIMPEIRO_LOCAL_PUBLICATION_ENABLED === "true";
+}
+
+const includes = {
+  lead: { include: {
+    identityVerifications: { orderBy: { verifiedAt: "desc" }, take: 3, include: { source: true } },
+    convertedVenue: { include: { _count: { select: { managerAccesses: true } } } }
+  } },
+  evidences: { include: { source: true } },
+  publishedEvent: { select: { id: true, status: true, origin: true } }
+};
+
+async function withCandidate(prisma, id, action) {
+  return prisma.$transaction(async (tx) => {
+    const location = await tx.acquisitionEventCandidate.findUnique({ where: { id }, select: { leadId: true, eventDate: true } });
+    if (!location) return { status: 404, reasons: ["candidate_not_found"] };
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${location.leadId}), hashtext(${location.eventDate}))::text AS acquired`;
+    const candidate = await tx.acquisitionEventCandidate.findUniqueOrThrow({ where: { id }, include: includes });
+    return action(tx, candidate);
+  }, { isolationLevel: "Serializable" });
+}
+
+function saoPauloInstant(date, time) {
+  const instant = new Date(`${date}T${time}:00-03:00`);
+  const local = localDateAndTime(instant);
+  return local.date === date && local.time === time ? instant : null;
+}
+
+export async function publishAcquisitionCandidate(prisma, id, actorUserId) {
+  if (!acquisitionPublicationEnabled()) return { status: 409, reasons: ["publication_disabled"] };
+  return withCandidate(prisma, id, async (tx, candidate) => {
+    if (candidate.reimportBlockedAt) return { status: 409, reasons: ["reimport_blocked"] };
+    if (candidate.publishedEvent?.status === "confirmed") return { status: 200, eventId: candidate.publishedEvent.id };
+    if (candidate.withdrawnAt && candidate.lastObservedAt <= candidate.withdrawnAt) {
+      return { status: 409, reasons: ["new_observation_required"] };
+    }
+    const parsed = eventCandidateSchema.safeParse(candidate.normalizedPayload);
+    if (!parsed.success || !parsed.data.startTime) return { status: 422, reasons: ["invalid_candidate"] };
+    const payload = parsed.data;
+    const { lead } = candidate;
+    const venue = lead.convertedVenue;
+    const evidence = candidate.evidences.find((item) => item.sourceId === payload.sourceId &&
+      sourceMatchesEvidence(item.source, payload) && sourceMatchesEvidence(item.source, { ...payload, sourceUrl: item.sourceUrl }));
+    const editorial = editorialWithCurrentReview(payload, candidate.editorialResult);
+    const type = { samba: "roda_samba", pagode: "pagode", "samba-rock": "samba_rock" }[editorial.genres[0]];
+    const leads = await tx.acquisitionLead.findMany({ select: { id: true, city: true, address: true, addressNumber: true, websiteUrl: true } });
+    const readiness = assessCandidateReadiness({ ...candidate, editorialResult: editorial }, lead, acquisitionLeadIdentityConflicts(lead, leads));
+    const reasons = [...readiness.reasons];
+    if (editorial.manualReview?.evidenceId !== evidence?.id || !editorial.manualReview || !type) reasons.push("editorial_unconfirmed");
+    if (!evidence || !["official_site", "official_agenda"].includes(payload.sourceType)) reasons.push("source_ineligible");
+    if (venue?.visibilityStatus === "paused" || (venue?.visibilityStatus === "draft" && venue.creationOrigin !== GARIMPEIRO_PROFILE_ORIGIN)) {
+      reasons.push("venue_visibility_restricted");
+    }
+    if (reasons.length) return { status: 422, reasons: [...new Set(reasons)] };
+    const [peers, events] = await Promise.all([
+      tx.acquisitionEventCandidate.findMany({ where: { leadId: lead.id, eventDate: payload.date, id: { not: id } } }),
+      findEventsOnCandidateDate(tx, venue.id, payload.date, id)
+    ]);
+    if (assessCandidateMatches(payload, peers, events).decision !== "no_match") {
+      return { status: 409, reasons: ["dedupe_unconfirmed"] };
+    }
+    const startDate = saoPauloInstant(payload.date, payload.startTime);
+    const endDate = payload.endTime ? saoPauloInstant(payload.date, payload.endTime) : null;
+    if (!startDate || startDate <= new Date() || (payload.endTime && (!endDate || endDate <= startDate))) {
+      return { status: 422, reasons: ["invalid_candidate_time"] };
+    }
+    const data = {
+      title: payload.title, type, tags: editorial.genres, startDate, endDate,
+      ticketType: payload.price.type, priceMin: payload.price.min, priceMax: payload.price.max, ticketUrl: payload.ticketUrl,
+      status: "confirmed", acquisitionSourceUrl: evidence.sourceUrl, acquisitionObservedAt: evidence.observedAt
+    };
+    const event = candidate.publishedEvent
+      ? await tx.event.update({ where: { id: candidate.publishedEvent.id, origin: "automated" }, data })
+      : await tx.event.create({ data: { ...data, venueId: venue.id, origin: "automated", acquisitionCandidateId: id } });
+    if (venue.visibilityStatus === "draft") {
+      await tx.venue.update({ where: { id: venue.id }, data: { visibilityStatus: "published", visibilityChangedAt: new Date() } });
+    }
+    await tx.acquisitionEventCandidate.update({ where: { id }, data: { withdrawnAt: null } });
+    await tx.auditLog.create({ data: { actorUserId, action: "acquisition.event_published_locally", subjectType: "event", subjectId: event.id, metadata: { candidateId: id, sourceId: evidence.sourceId } } });
+    return { status: 200, eventId: event.id };
+  });
+}
+
+export async function withdrawAcquisitionCandidate(prisma, id, actorUserId, { reason, blockReimport }) {
+  return withCandidate(prisma, id, async (tx, candidate) => {
+    const event = candidate.publishedEvent;
+    if (event?.origin !== "automated") return { status: 409, reasons: ["published_event_missing"] };
+    const now = new Date();
+    if (candidate.withdrawnAt && (!blockReimport || candidate.reimportBlockedAt)) return { status: 200, eventId: event.id };
+    await tx.event.update({ where: { id: event.id, origin: "automated" }, data: { status: "draft" } });
+    await tx.eventReminder.updateMany({
+      where: { eventId: event.id, status: { in: ["PENDING", "PROCESSING"] } },
+      data: { status: "CANCELLED", cancelledAt: now, failureReason: "acquisition_event_withdrawn" }
+    });
+    await tx.acquisitionEventCandidate.update({ where: { id }, data: {
+      withdrawnAt: candidate.withdrawnAt ?? now,
+      ...(blockReimport ? { reimportBlockedAt: now } : {})
+    } });
+    await tx.auditLog.create({ data: {
+      actorUserId, action: blockReimport ? "acquisition.event_withdrawn_and_blocked" : "acquisition.event_withdrawn",
+      subjectType: "event", subjectId: event.id, metadata: { candidateId: id, reason }
+    } });
+    return { status: 200, eventId: event.id };
+  });
+}

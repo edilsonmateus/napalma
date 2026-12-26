@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
 import { CalendarClock, Copy, MapPin, Send, Share2 } from "lucide-react";
 import {
   useEventsQuery,
@@ -20,7 +21,7 @@ import BackLink from "../components/common/BackLink";
 import ArtistProfileGateway from "../components/artists/ArtistProfileGateway";
 import { resolveMediaUrl } from "../services/api";
 import RadarStarIcon from "../components/events/RadarStarIcon";
-import { trackRadarReminderClick, updateRadarReminderPreference } from "../services/events.service";
+import { getPublicEventById, trackRadarReminderClick, updateRadarReminderPreference } from "../services/events.service";
 import { ensureRadarEventReminderNotifications } from "../utils/toNaPistaNotifications";
 
 function formatDate(value) {
@@ -82,6 +83,13 @@ export default function EventDetailPage() {
   const location = useLocation();
   const user = useAuthStore((state) => state.user);
   const { data: events = [], isLoading } = useEventsQuery({ scope: "public" });
+  const listedEvent = events.find((item) => item.id === eventId);
+  const { data: directEvent, isLoading: directLoading } = useQuery({
+    queryKey: ["public-event-detail", eventId],
+    queryFn: () => getPublicEventById(eventId),
+    enabled: Boolean(eventId) && !isLoading && !listedEvent,
+    retry: false
+  });
   const { data: radarEvents = [] } = useMyRadarQuery(Boolean(user));
   const remindersEnabled = import.meta.env.VITE_RADAR_EVENT_REMINDERS_ENABLED === "true";
   const { data: reminderData, refetch: refetchReminders } = useRadarReminderStatusQuery(Boolean(user) && remindersEnabled, eventId ? [eventId] : []);
@@ -90,7 +98,7 @@ export default function EventDetailPage() {
   const [shareNote, setShareNote] = useState("");
   const [showRouteModal, setShowRouteModal] = useState(false);
 
-  const event = useMemo(() => events.find((item) => item.id === eventId), [eventId, events]);
+  const event = listedEvent || directEvent;
   const marked = useMemo(() => radarEvents.some((item) => item.id === eventId), [eventId, radarEvents]);
   const reminder = useMemo(() => reminderData?.items?.find((item) => item.eventId === eventId) || null, [reminderData, eventId]);
 
@@ -114,7 +122,7 @@ export default function EventDetailPage() {
     trackAnalyticsEvent("radar_reminder_click", { eventId, source: "push" });
   }, [eventId, location.search, user]);
 
-  if (isLoading) return <p className="empty">Carregando evento...</p>;
+  if (isLoading || directLoading) return <p className="empty">Carregando evento...</p>;
   if (!event) return <p>Evento não encontrado.</p>;
 
   const shareTitle = `${event.title} | 77Gira`;
@@ -134,8 +142,8 @@ export default function EventDetailPage() {
   const whatsappUrl = `https://wa.me/?text=${encodedText}`;
   const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(shareText)}`;
   const facebookUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`;
-  const googleCalendarUrl = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(event.title)}&dates=${formatCalendarDate(event.startsAt)}/${formatCalendarDate(event.endsAt)}&details=${encodeURIComponent(`${event.artist} | ${event.priceLabel}`)}&location=${encodeURIComponent(`${event.venue} - ${event.region}`)}`;
-  const showPromoteEvent = canPromoteEvent(user?.role);
+  const googleCalendarUrl = event.endsAt ? `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${encodeURIComponent(event.title)}&dates=${formatCalendarDate(event.startsAt)}/${formatCalendarDate(event.endsAt)}&details=${encodeURIComponent(`${event.artist} | ${event.priceLabel}`)}&location=${encodeURIComponent(`${event.venue} - ${event.region}`)}` : null;
+  const showPromoteEvent = event.origin !== "automated" && canPromoteEvent(user?.role);
 
   async function handleNativeShare() {
     try {
@@ -260,9 +268,13 @@ export default function EventDetailPage() {
       <BackLink onClick={() => navigate(-1)}>Voltar</BackLink>
 
       <div
-        className="event-detail-cover"
-        style={{ backgroundImage: `url(${resolveMediaUrl(event.posterImageUrl || event.imageUrl)})` }}
-      />
+        className={`event-detail-cover${event.origin === "automated" && event.posterImageUrl ? " event-detail-cover-illustrative" : ""}`}
+        style={event.posterImageUrl || event.imageUrl ? { backgroundImage: `url(${resolveMediaUrl(event.posterImageUrl || event.imageUrl)})` } : undefined}
+      >
+        {event.origin === "automated" && !event.posterImageUrl && !event.imageUrl ? (
+          <div className="event-poster-fallback" aria-hidden="true"><span>77Gira · Ilustrativo</span><strong>{event.title}</strong></div>
+        ) : null}
+      </div>
 
       <div className="decision-card">
         <p className="event-host-label">{event.venue} Recebe:</p>
@@ -272,6 +284,16 @@ export default function EventDetailPage() {
             {event.artistVerified ? <VerifiedBadge className="artist-verified-dot" title="Artista verificado" /> : null}
           </h2>
         </div>
+        {event.origin === "automated" ? (
+          <div className="event-origin-disclosure">
+            <strong>Programação encontrada em fonte pública</strong>
+            <p>O 77Gira reuniu esta informação a partir de uma fonte pública.</p>
+            <div className="event-origin-links">
+              {event.sourceObservedAt ? <span>Consultada em {new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", dateStyle: "short", timeStyle: "short" }).format(new Date(event.sourceObservedAt))}</span> : null}
+              <a href={`mailto:77giramundo@gmail.com?subject=${encodeURIComponent(`Correção de evento: ${event.title}`)}&body=${encodeURIComponent(`Evento: ${window.location.href}\nDescreva o erro: `)}`}>Informar erro</a>
+            </div>
+          </div>
+        ) : null}
         {showArtistLine ? (
           <div className="decision-artist-wrap">
             <p className="decision-artist">
@@ -285,6 +307,7 @@ export default function EventDetailPage() {
         <div className="decision-meta">
           <div className="meta-line event-address-line"><MapPin size={14} /> {locationLabel}</div>
           <div className="meta-line"><CalendarClock size={14} /> {formatDate(event.startsAt)}</div>
+          {!event.endsAt ? <div className="meta-line">Término não informado pela fonte.</div> : null}
           {getAudienceBadges(event).length > 0 ? (
             <div className="event-audience-row">
               {getAudienceBadges(event).map((badge) => (
@@ -379,7 +402,7 @@ export default function EventDetailPage() {
             <a href={telegramUrl} target="_blank" rel="noreferrer" className="chip share-link" onClick={() => trackAnalyticsEvent("event_share", { eventId: event.id, venueId: event.venueId, artistId: event.artistId, region: event.region, source: "event_detail", metadata: { channel: "telegram" } })}><Send size={14} /> Telegram</a>
             <a href={facebookUrl} target="_blank" rel="noreferrer" className="chip share-link" onClick={() => trackAnalyticsEvent("event_share", { eventId: event.id, venueId: event.venueId, artistId: event.artistId, region: event.region, source: "event_detail", metadata: { channel: "facebook" } })}><Share2 size={14} /> Facebook</a>
           </div>
-          <section className="share-calendar-group" aria-label="Salvar evento na agenda">
+          {event.endsAt ? <section className="share-calendar-group" aria-label="Salvar evento na agenda">
             <strong className="share-calendar-label">Salve na sua agenda</strong>
             <div className="share-actions share-calendar-actions">
               <a href={googleCalendarUrl} target="_blank" rel="noreferrer" className="chip event-calendar-action"><CalendarClock size={14} /><span className="event-inline-action-label">Google Agenda</span></a>
@@ -387,7 +410,7 @@ export default function EventDetailPage() {
                 <CalendarClock size={14} /><span className="event-inline-action-label">Apple/Outlook (.ics)</span>
               </button>
             </div>
-          </section>
+          </section> : null}
         </div>
       </div>
 

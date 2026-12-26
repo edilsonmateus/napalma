@@ -49,6 +49,11 @@ export async function getEventById(id) {
   return data.item;
 }
 
+export async function getPublicEventById(id) {
+  const { data } = await api.get(`/events/${id}`);
+  return data.publicItem;
+}
+
 export async function getRegions() {
   try {
     const { data } = await api.get("/regions");
@@ -542,6 +547,47 @@ export async function createAcquisitionLead(payload) {
 export async function updateAcquisitionLead(id, payload) {
   const { data } = await api.patch(`/acquisition/leads/${id}`, payload);
   return data.item;
+}
+
+export async function createAcquisitionEventSource(leadId, payload) {
+  const { data } = await api.post(`/acquisition/leads/${leadId}/event-sources`, payload);
+  return data.item;
+}
+
+export async function updateAcquisitionEventSource(leadId, sourceId, payload) {
+  const { data } = await api.patch(`/acquisition/leads/${leadId}/event-sources/${sourceId}`, payload);
+  return data.item;
+}
+
+export async function deleteAcquisitionEventSource(leadId, sourceId) {
+  await api.delete(`/acquisition/leads/${leadId}/event-sources/${sourceId}`);
+}
+
+export async function runAcquisitionSourceManual(sourceId) {
+  const { data } = await api.post(`/acquisition/event-sources/${sourceId}/run-manual`);
+  return data;
+}
+
+export async function verifyAcquisitionVenueIdentity(leadId, sourceId) {
+  const { data } = await api.post(`/acquisition/leads/${leadId}/verify-identity`, { sourceId });
+  return data;
+}
+
+export async function getAcquisitionEventCandidates(params = {}) {
+  const { data } = await api.get("/acquisition/event-candidates", { params });
+  return data;
+}
+
+export async function reviewAcquisitionEventCandidate(id, payload) {
+  const { data } = await api.patch(`/acquisition/event-candidates/${id}/editorial-review`, payload);
+  return data;
+}
+
+export async function curateAcquisitionEventCandidate({ id, action, reason }) {
+  const endpoint = action === "publish" ? "publish" : "withdraw";
+  const payload = endpoint === "publish" ? {} : { reason, blockReimport: action === "block" };
+  const { data } = await api.post(`/acquisition/event-candidates/${id}/${endpoint}`, payload);
+  return data;
 }
 
 export async function convertAcquisitionLeadToVenue(id, payload) {

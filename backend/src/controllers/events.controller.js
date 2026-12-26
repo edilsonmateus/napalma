@@ -176,6 +176,9 @@ function mapEventPayload(event) {
     id: event.id,
     baseEventId: event.id,
     title: event.title,
+    origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
+    sourceUrl: event.origin === "automated" ? event.acquisitionSourceUrl : null,
+    sourceObservedAt: event.origin === "automated" ? event.acquisitionObservedAt : null,
     artistId: event.artists[0]?.artist.id ?? null,
     artist: event.artists[0]?.artist.name ?? "",
     artistImageUrl: event.artists[0]?.artist.imageUrl ?? "",
@@ -218,7 +221,7 @@ function expandEventPayloadForExplore(event, now = new Date()) {
   if (!base.isRecurring) {
     return [{
       ...base,
-      isLiveNow: new Date(base.startsAt) <= now && new Date(base.endsAt) >= now
+      isLiveNow: Boolean(base.endsAt) && new Date(base.startsAt) <= now && new Date(base.endsAt) >= now
     }];
   }
 
@@ -240,6 +243,9 @@ function mapEventDetailPayload(event) {
   return {
     id: event.id,
     title: event.title,
+    origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
+    sourceUrl: event.origin === "automated" ? event.acquisitionSourceUrl : null,
+    sourceObservedAt: event.origin === "automated" ? event.acquisitionObservedAt : null,
     description: event.description ?? "",
     imageUrl: event.posterImageUrl ?? event.imageUrl ?? "",
     posterImageUrl: event.posterImageUrl ?? "",
@@ -354,7 +360,7 @@ export async function listEvents(req, res, next) {
     const now = new Date();
     const payload = items
       .flatMap((event) => expandEventPayloadForExplore(event, now))
-      .filter((item) => new Date(item.endsAt).getTime() >= now.getTime())
+      .filter((item) => (item.endsAt ? new Date(item.endsAt) : new Date(item.startsAt)).getTime() >= now.getTime())
       .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 
     res.json({ items: payload });
@@ -545,7 +551,7 @@ export async function getEventById(req, res, next) {
 
     const role = req.user?.role;
     const canReadManaged = ["admin", "producer", "venue_manager"].includes(role) && canManageEvent(req.user, event);
-    if (event.status === "draft" && !canReadManaged) {
+    if (event.status === "draft" && (event.origin === "automated" || !canReadManaged)) {
       return res.status(404).json({
         error: "event_not_found",
         message: "Evento nao encontrado."
@@ -559,7 +565,7 @@ export async function getEventById(req, res, next) {
       });
     }
 
-    res.json({ item: mapEventDetailPayload(event) });
+    res.json({ item: mapEventDetailPayload(event), publicItem: mapEventPayload(event) });
   } catch (error) {
     next(error);
   }
@@ -599,6 +605,10 @@ export async function updateEvent(req, res, next) {
         error: "forbidden",
         message: "Voce nao pode editar este evento."
       });
+    }
+
+    if (existing.origin === "automated") {
+      return res.status(409).json({ error: "automated_event_requires_curation", message: "Programação encontrada deve ser tratada pela curadoria administrativa." });
     }
 
     if (data.venueId) {
@@ -777,6 +787,10 @@ export async function deleteEvent(req, res, next) {
         error: "forbidden",
         message: "Voce nao pode excluir este evento."
       });
+    }
+
+    if (existing.origin === "automated") {
+      return res.status(409).json({ error: "automated_event_requires_curation", message: "Programação encontrada deve ser tratada pela curadoria administrativa." });
     }
 
     await prisma.$transaction([

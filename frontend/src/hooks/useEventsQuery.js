@@ -22,12 +22,14 @@ import {
   createAdCreative,
   createAcquisitionInteraction,
   createAcquisitionLead,
+  createAcquisitionEventSource,
   convertAcquisitionLeadToVenue,
   createRegion,
   createEvent,
   createVenue,
   deleteAdminVenue,
   deleteAcquisitionLead,
+  deleteAcquisitionEventSource,
   deleteArtist,
   deleteEvent,
   deleteVenue,
@@ -41,6 +43,7 @@ import {
   getArtistProfile,
   getAdCampaigns,
   getAcquisitionLeads,
+  getAcquisitionEventCandidates,
   getAcquisitionAnalytics,
   getAcquisitionLeadTimeline,
   getAdminRegions,
@@ -82,6 +85,11 @@ import {
   updateAdCampaign,
   updateAdCreative,
   updateAcquisitionLead,
+  updateAcquisitionEventSource,
+  runAcquisitionSourceManual,
+  verifyAcquisitionVenueIdentity,
+  reviewAcquisitionEventCandidate,
+  curateAcquisitionEventCandidate,
   updateEvent,
   updateVenue,
   updateAdminVenueVisibility,
@@ -440,6 +448,14 @@ export function useAcquisitionLeadsQuery(params = {}, enabled = true) {
   });
 }
 
+export function useAcquisitionEventCandidatesQuery(leadId, { view = "all", offset = 0 } = {}) {
+  return useQuery({
+    queryKey: ["acquisition-event-candidates", leadId, view, offset],
+    queryFn: () => getAcquisitionEventCandidates({ leadId, view, offset, limit: 10 }),
+    enabled: Boolean(leadId)
+  });
+}
+
 export function useAcquisitionAnalyticsQuery(params = {}, enabled = true) {
   return useQuery({
     queryKey: ["acquisition-analytics", params],
@@ -609,6 +625,51 @@ export function useUpdateAcquisitionLeadMutation() {
       queryClient.invalidateQueries({ queryKey: ["acquisition-lead-timeline"] });
     }
   });
+}
+
+export function useCreateAcquisitionEventSourceMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ leadId, payload }) => createAcquisitionEventSource(leadId, payload), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] }) });
+}
+
+export function useUpdateAcquisitionEventSourceMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ leadId, sourceId, payload }) => updateAcquisitionEventSource(leadId, sourceId, payload), onSuccess: (_result, { leadId }) => {
+    queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] });
+    queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates", leadId] });
+  } });
+}
+
+export function useDeleteAcquisitionEventSourceMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ leadId, sourceId }) => deleteAcquisitionEventSource(leadId, sourceId), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] }) });
+}
+
+export function useRunAcquisitionSourceManualMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: runAcquisitionSourceManual, onSettled: () => { queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] }); queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] }); } });
+}
+
+export function useVerifyAcquisitionVenueIdentityMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ leadId, sourceId }) => verifyAcquisitionVenueIdentity(leadId, sourceId), onSettled: () => {
+    queryClient.invalidateQueries({ queryKey: ["acquisition-leads"] });
+    queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] });
+  } });
+}
+
+export function useReviewAcquisitionEventCandidateMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: ({ id, payload }) => reviewAcquisitionEventCandidate(id, payload), onSuccess: () => queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] }) });
+}
+
+export function useCurateAcquisitionEventCandidateMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({ mutationFn: curateAcquisitionEventCandidate, onSettled: () => {
+    queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] });
+    queryClient.invalidateQueries({ queryKey: ["events"] });
+    queryClient.invalidateQueries({ queryKey: ["venues"] });
+  } });
 }
 
 export function useUploadVenueImageAssetMutation() {

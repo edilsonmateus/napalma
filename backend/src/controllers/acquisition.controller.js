@@ -2,6 +2,8 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { initialVenueVisibilityFor, VENUE_CREATION_ORIGIN } from "../services/venueVisibility.service.js";
+import { leadMonitoringStatus, normalizePublicSourceUrl, sourceUrlKey, syncLeadWebsiteSource } from "../services/acquisitionSources.service.js";
+import { currentVenueIdentityVerification } from "../services/acquisitionVenueIdentityVerification.service.js";
 
 const STATUSES = [
   "mapped",
@@ -16,6 +18,9 @@ const STATUSES = [
 ];
 
 const TEMPERATURES = ["cold", "warm", "hot"];
+const sourceTypes = ["official_site", "official_agenda", "public_event_page", "ticket_page", "aggregator", "other"];
+const eligibilityStatuses = ["pending_review", "eligible", "ineligible", "temporarily_unavailable"];
+const publicUrlSchema = z.string().trim().max(2048).refine((value) => Boolean(normalizePublicSourceUrl(value)), "Informe uma URL pública HTTPS válida.");
 
 const leadSchema = z.object({
   venueName: z.string().trim().min(2).max(120),
@@ -29,6 +34,7 @@ const leadSchema = z.object({
   latitude: z.number().finite().optional().nullable(),
   longitude: z.number().finite().optional().nullable(),
   instagramUrl: z.string().trim().max(180).optional().nullable(),
+  websiteUrl: publicUrlSchema.optional().nullable().or(z.literal("")),
   phone: z.string().trim().max(40).optional().nullable(),
   contactName: z.string().trim().max(100).optional().nullable(),
   contactRole: z.string().trim().max(100).optional().nullable(),
@@ -54,6 +60,18 @@ const interactionSchema = z.object({
 });
 
 const idSchema = z.object({ id: z.string().uuid() });
+const sourceParamsSchema = z.object({ id: z.string().uuid(), sourceId: z.string().uuid() });
+const sourceCreateSchema = z.object({
+  type: z.enum(sourceTypes),
+  url: publicUrlSchema
+});
+const sourceUpdateSchema = z.object({
+  type: z.enum(sourceTypes).optional(),
+  url: publicUrlSchema.optional(),
+  eligibilityStatus: z.enum(eligibilityStatuses).optional(),
+  eligibilityNote: z.string().trim().min(8).max(500).optional(),
+  blockedByAdmin: z.boolean().optional()
+}).refine((data) => Object.keys(data).length > 0, "Informe uma alteração.");
 const conversionSchema = z.object({
   state: z.string().trim().toUpperCase().length(2),
   description: z.string().trim().max(1200).optional().nullable(),
@@ -155,6 +173,8 @@ function slugify(value) {
 
 function mapLead(row) {
   const latestInteraction = row.interactions?.[0] || null;
+  const currentIdentity = currentVenueIdentityVerification(row);
+  const identityCheck = currentIdentity || row.identityVerifications?.[0];
   return {
     id: row.id,
     venueName: row.venueName,
@@ -168,6 +188,15 @@ function mapLead(row) {
     latitude: row.latitude,
     longitude: row.longitude,
     instagramUrl: row.instagramUrl,
+    websiteUrl: row.websiteUrl,
+    eventSources: row.eventSources || [],
+    identityVerification: identityCheck ? {
+      current: Boolean(currentIdentity),
+      sourceUrl: identityCheck.sourceUrl,
+      verifiedAt: identityCheck.verifiedAt,
+      evidenceExcerpt: identityCheck.evidenceExcerpt
+    } : null,
+    monitoringStatus: leadMonitoringStatus(row),
     phone: row.phone,
     contactName: row.contactName,
     contactRole: row.contactRole,
@@ -203,6 +232,7 @@ function buildLeadData(payload, userId) {
     ...(payload.latitude !== undefined ? { latitude: payload.latitude } : {}),
     ...(payload.longitude !== undefined ? { longitude: payload.longitude } : {}),
     ...(payload.instagramUrl !== undefined ? { instagramUrl: nullIfEmpty(payload.instagramUrl) } : {}),
+    ...(payload.websiteUrl !== undefined ? { websiteUrl: payload.websiteUrl ? normalizePublicSourceUrl(payload.websiteUrl) : null } : {}),
     ...(payload.phone !== undefined ? { phone: nullIfEmpty(payload.phone) } : {}),
     ...(payload.contactName !== undefined ? { contactName: nullIfEmpty(payload.contactName) } : {}),
     ...(payload.contactRole !== undefined ? { contactRole: nullIfEmpty(payload.contactRole) } : {}),
@@ -283,7 +313,8 @@ export async function listAcquisitionLeads(req, res, next) {
               { zipCode: { contains: q, mode: "insensitive" } },
               { contactName: { contains: q, mode: "insensitive" } },
               { phone: { contains: q, mode: "insensitive" } },
-              { instagramUrl: { contains: q, mode: "insensitive" } }
+              { instagramUrl: { contains: q, mode: "insensitive" } },
+              { websiteUrl: { contains: q, mode: "insensitive" } }
             ]
           }
         : {})
@@ -294,6 +325,8 @@ export async function listAcquisitionLeads(req, res, next) {
         where,
         include: {
           interactions: { orderBy: { createdAt: "desc" }, take: 1 },
+          eventSources: { orderBy: [{ isWebsite: "desc" }, { createdAt: "asc" }], include: { captureRuns: { orderBy: { startedAt: "desc" }, take: 1 } } },
+          identityVerifications: { orderBy: { verifiedAt: "desc" }, take: 3, include: { source: true } },
           _count: { select: { interactions: true } }
         },
         orderBy: [
@@ -313,12 +346,13 @@ export async function listAcquisitionLeads(req, res, next) {
 export async function createAcquisitionLead(req, res, next) {
   try {
     const payload = leadSchema.parse(req.body);
-    const item = await prisma.acquisitionLead.create({
-      data: buildLeadData(payload, req.user?.id),
-      include: {
-        interactions: { orderBy: { createdAt: "desc" }, take: 1 },
-        _count: { select: { interactions: true } }
-      }
+    const item = await prisma.$transaction(async (tx) => {
+      const created = await tx.acquisitionLead.create({ data: buildLeadData(payload, req.user?.id) });
+      if (created.websiteUrl) await syncLeadWebsiteSource(tx, created.id, created.websiteUrl);
+      return tx.acquisitionLead.findUniqueOrThrow({
+        where: { id: created.id },
+        include: { interactions: { orderBy: { createdAt: "desc" }, take: 1 }, eventSources: true, _count: { select: { interactions: true } } }
+      });
     });
     res.status(201).json({ item: mapLead(item) });
   } catch (error) {
@@ -341,9 +375,13 @@ export async function updateAcquisitionLead(req, res, next) {
         data: buildLeadData(payload),
         include: {
           interactions: { orderBy: { createdAt: "desc" }, take: 1 },
+          eventSources: true,
           _count: { select: { interactions: true } }
         }
       });
+      if (payload.websiteUrl !== undefined) {
+        await syncLeadWebsiteSource(tx, id, updated.websiteUrl);
+      }
       if (statusChanged) {
         await tx.acquisitionStatusHistory.create({
           data: {
@@ -354,12 +392,90 @@ export async function updateAcquisitionLead(req, res, next) {
           }
         });
       }
-      return updated;
+      return tx.acquisitionLead.findUniqueOrThrow({
+        where: { id },
+        include: { interactions: { orderBy: { createdAt: "desc" }, take: 1 }, eventSources: true, _count: { select: { interactions: true } } }
+      });
     });
     res.json({ item: mapLead(item) });
   } catch (error) {
     next(error);
   }
+}
+
+export async function createAcquisitionEventSource(req, res, next) {
+  try {
+    const { id } = idSchema.parse(req.params);
+    const input = sourceCreateSchema.parse(req.body);
+    const lead = await prisma.acquisitionLead.findUnique({ where: { id }, select: { id: true } });
+    if (!lead) return res.status(404).json({ message: "Oportunidade não encontrada." });
+    const url = normalizePublicSourceUrl(input.url);
+    const urlKey = sourceUrlKey(url);
+    const existing = await prisma.acquisitionEventSource.findUnique({ where: { leadId_urlKey: { leadId: id, urlKey } } });
+    if (existing) return res.status(409).json({ message: "Esta fonte já está associada à casa." });
+    const item = await prisma.acquisitionEventSource.create({ data: { leadId: id, type: input.type, url, urlKey } });
+    await recordAuditEvent({ req, action: "acquisition.event_source_created", subjectType: "acquisition_event_source", subjectId: item.id, metadata: { leadId: id, type: item.type } });
+    res.status(201).json({ item });
+  } catch (error) {
+    if (error?.code === "P2002") return res.status(409).json({ message: "Esta fonte já está associada à casa." });
+    next(error);
+  }
+}
+
+export async function updateAcquisitionEventSource(req, res, next) {
+  try {
+    const { id, sourceId } = sourceParamsSchema.parse(req.params);
+    const input = sourceUpdateSchema.parse(req.body);
+    const current = await prisma.acquisitionEventSource.findFirst({ where: { id: sourceId, leadId: id } });
+    if (!current) return res.status(404).json({ message: "Fonte não encontrada." });
+    if (current.isWebsite && (input.url !== undefined || input.type !== undefined)) {
+      return res.status(409).json({ message: "Altere o site oficial pelo cadastro da oportunidade." });
+    }
+    const url = input.url ? normalizePublicSourceUrl(input.url) : current.url;
+    const urlKey = sourceUrlKey(url);
+    const changedIdentity = urlKey !== current.urlKey || (input.type !== undefined && input.type !== current.type);
+    if (changedIdentity && input.eligibilityStatus === "eligible") return res.status(422).json({ message: "Salve a nova URL ou tipo e revise a fonte em seguida." });
+    if (input.eligibilityStatus === "eligible" && !(input.eligibilityNote || (urlKey === current.urlKey && current.eligibilityNote))) {
+      return res.status(422).json({ message: "Registre por que esta fonte pode ser consultada." });
+    }
+    if (urlKey !== current.urlKey) {
+      const duplicate = await prisma.acquisitionEventSource.findUnique({ where: { leadId_urlKey: { leadId: id, urlKey } } });
+      if (duplicate) return res.status(409).json({ message: "Esta fonte já está associada à casa." });
+    }
+    const item = await prisma.acquisitionEventSource.update({
+      where: { id: sourceId },
+      data: {
+        ...(input.type !== undefined ? { type: input.type } : {}),
+        ...(input.url !== undefined ? { url, urlKey } : {}),
+        ...(changedIdentity ? { eligibilityStatus: "pending_review", eligibilityNote: null, reviewedAt: null, reviewedByUserId: null, lastCheckedAt: null, lastSuccessAt: null, lastErrorAt: null, lastError: null } : input.eligibilityStatus !== undefined ? { eligibilityStatus: input.eligibilityStatus, reviewedAt: new Date(), reviewedByUserId: req.user?.id || null } : {}),
+        ...(!changedIdentity && input.eligibilityNote !== undefined ? { eligibilityNote: input.eligibilityNote } : {}),
+        ...(input.blockedByAdmin !== undefined ? { blockedByAdmin: input.blockedByAdmin } : {})
+      }
+    });
+    await recordAuditEvent({ req, action: "acquisition.event_source_updated", subjectType: "acquisition_event_source", subjectId: item.id, metadata: { leadId: id, eligibilityStatus: item.eligibilityStatus, blockedByAdmin: item.blockedByAdmin, eligibilityNote: item.eligibilityNote } });
+    res.json({ item });
+  } catch (error) {
+    if (error?.code === "P2002") return res.status(409).json({ message: "Esta URL já está associada à casa." });
+    next(error);
+  }
+}
+
+export async function deleteAcquisitionEventSource(req, res, next) {
+  try {
+    const { id, sourceId } = sourceParamsSchema.parse(req.params);
+    const current = await prisma.acquisitionEventSource.findFirst({ where: { id: sourceId, leadId: id } });
+    if (!current) return res.status(404).json({ message: "Fonte não encontrada." });
+    if (current.isWebsite) return res.status(409).json({ message: "Remova o site pelo cadastro da oportunidade." });
+    const [evidences, runs, verifications] = await Promise.all([
+      prisma.acquisitionCandidateEvidence.count({ where: { sourceId } }),
+      prisma.acquisitionCaptureRun.count({ where: { sourceId } }),
+      prisma.acquisitionVenueIdentityVerification.count({ where: { sourceId } })
+    ]);
+    if (evidences || runs || verifications) return res.status(409).json({ message: "A fonte já possui histórico. Bloqueie-a para preservar as evidências." });
+    await prisma.acquisitionEventSource.delete({ where: { id: sourceId } });
+    await recordAuditEvent({ req, action: "acquisition.event_source_deleted", subjectType: "acquisition_event_source", subjectId: sourceId, metadata: { leadId: id } });
+    res.status(204).send();
+  } catch (error) { next(error); }
 }
 
 export async function convertAcquisitionLeadToVenue(req, res, next) {
@@ -478,6 +594,12 @@ export async function convertAcquisitionLeadToVenue(req, res, next) {
 export async function deleteAcquisitionLead(req, res, next) {
   try {
     const { id } = idSchema.parse(req.params);
+    const [candidates, runs, verifications] = await Promise.all([
+      prisma.acquisitionEventCandidate.count({ where: { leadId: id } }),
+      prisma.acquisitionCaptureRun.count({ where: { source: { leadId: id } } }),
+      prisma.acquisitionVenueIdentityVerification.count({ where: { leadId: id } })
+    ]);
+    if (candidates || runs || verifications) return res.status(409).json({ message: "Esta oportunidade já possui histórico de garimpo. Bloqueie as fontes, se necessário." });
     await prisma.acquisitionLead.delete({ where: { id } });
     res.status(204).send();
   } catch (error) {

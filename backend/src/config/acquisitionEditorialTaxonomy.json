@@ -1,0 +1,10 @@
+{
+  "version": "pilot-2026-11-08",
+  "semanticMinConfidence": 0.85,
+  "genres": {
+    "samba": ["samba", "roda de samba", "samba de raiz", "samba de roda", "samba-enredo", "samba de terreiro", "samba de breque", "samba-canção", "partido-alto"],
+    "pagode": ["pagode", "pagode 90", "pagode dos anos 90"],
+    "samba-rock": ["samba-rock", "samba rock", "sambarock"]
+  },
+  "outOfScope": ["jazz", "forró", "funk", "música eletrônica", "stand-up", "teatro", "karaokê"]
+}
