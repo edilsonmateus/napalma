@@ -211,6 +211,7 @@ export default function RadarPage() {
                   <span>{event.priceLabel}</span>
                 </div>
                 <small>{event.venue} - {event.region}</small>
+                {event.origin === "automated" ? <small>Programação encontrada em fonte pública</small> : null}
                 {event.priceSecondaryLabel ? <small>{event.priceSecondaryLabel}</small> : null}
                 <small className="radar-date">{formatDate(event.startsAt)}</small>
                 {remindersByEventId.get(event.id)?.status === "PENDING" ? <small className="radar-reminder-label">Lembrete programado para 3h antes</small> : null}

@@ -30,3 +30,6 @@ logs/
 ~$*.docx
 docs/manuais/qa_render*/
 docs/manuais/*_backup.docx
+
+# Local Garimpeiro media
+backend/uploads/events/garimpeiro-posters/

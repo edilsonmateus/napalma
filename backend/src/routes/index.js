@@ -73,13 +73,20 @@ import {
 import {
   createAcquisitionInteraction,
   createAcquisitionLead,
+  createAcquisitionEventSource,
   convertAcquisitionLeadToVenue,
   deleteAcquisitionLead,
+  deleteAcquisitionEventSource,
   getAcquisitionAnalytics,
   getAcquisitionLeadTimeline,
   listAcquisitionLeads,
-  updateAcquisitionLead
+  updateAcquisitionLead,
+  updateAcquisitionEventSource
 } from "../controllers/acquisition.controller.js";
+import { createAcquisitionVenueDraft, verifyAcquisitionLeadIdentity } from "../controllers/acquisitionProfile.controller.js";
+import { getAcquisitionVenuesToMonitor, listAcquisitionEventCandidates, publishAcquisitionEventCandidate, reviewAcquisitionEventCandidate, searchAcquisitionExistingEvents, submitAcquisitionEventCandidates, withdrawAcquisitionEventCandidate } from "../controllers/eventCandidates.controller.js";
+import { createAcquisitionDefaultPoster, listAcquisitionDefaultPosters, updateAcquisitionDefaultPoster } from "../controllers/acquisitionDefaultPosters.controller.js";
+import { runAcquisitionSourceManual } from "../controllers/acquisitionCapture.controller.js";
 import { createClaimRequest, decideClaim, getOperationsClaimDetail, listClaims, listMyClaims, listOperationsClaims } from "../controllers/claims.controller.js";
 import { getOperationsModerationQueue, getOperationsSettingsOverview, listOperationsAccessGrants, setOperationsAccessGrant } from "../controllers/operations.controller.js";
 import { getOperationsConfirmationOptions, getOperationsRegistrationOptions, getOperationsWebAuthnStatus, verifyOperationsConfirmation, verifyOperationsRegistration } from "../controllers/operationsWebauthn.controller.js";
@@ -337,11 +344,27 @@ router.get("/push/to-na-pista/status", pushLimiter, getToNaPistaStatus);
 router.post("/push/to-na-pista/notify", pushLimiter, deliverToNaPistaSuggestion);
 router.post("/push/test", requireAuth, requireRole(["admin"]), pushLimiter, sendTestPush);
 router.get("/acquisition/leads", ...canManageAcquisition, listAcquisitionLeads);
+router.get("/acquisition/monitoring/venues", ...canManageAcquisition, getAcquisitionVenuesToMonitor);
+router.get("/acquisition/existing-events", ...canManageAcquisition, searchAcquisitionExistingEvents);
+router.get("/acquisition/event-candidates", ...canManageAcquisition, listAcquisitionEventCandidates);
+router.post("/acquisition/event-candidates", ...canManageAcquisition, submitAcquisitionEventCandidates);
+router.patch("/acquisition/event-candidates/:id/editorial-review", ...canManageAcquisition, reviewAcquisitionEventCandidate);
+router.post("/acquisition/event-candidates/:id/publish", ...canManageAcquisition, publishAcquisitionEventCandidate);
+router.post("/acquisition/event-candidates/:id/withdraw", ...canManageAcquisition, withdrawAcquisitionEventCandidate);
+router.get("/acquisition/default-posters", ...canManageAcquisition, listAcquisitionDefaultPosters);
+router.post("/acquisition/default-posters", ...canManageAcquisition, uploadLimiter, imageUpload.single("file"), createAcquisitionDefaultPoster);
+router.patch("/acquisition/default-posters/:id", ...canManageAcquisition, updateAcquisitionDefaultPoster);
+router.post("/acquisition/event-sources/:sourceId/run-manual", ...canManageAcquisition, runAcquisitionSourceManual);
 router.get("/acquisition/analytics", ...canManageAcquisition, getAcquisitionAnalytics);
 router.post("/acquisition/leads", ...canManageAcquisition, createAcquisitionLead);
+router.post("/acquisition/leads/:id/event-sources", ...canManageAcquisition, createAcquisitionEventSource);
+router.patch("/acquisition/leads/:id/event-sources/:sourceId", ...canManageAcquisition, updateAcquisitionEventSource);
+router.delete("/acquisition/leads/:id/event-sources/:sourceId", ...canManageAcquisition, deleteAcquisitionEventSource);
 router.get("/acquisition/leads/:id/timeline", ...canManageAcquisition, getAcquisitionLeadTimeline);
 router.patch("/acquisition/leads/:id", ...canManageAcquisition, updateAcquisitionLead);
 router.post("/acquisition/leads/:id/convert-to-venue", ...canManageAcquisition, convertAcquisitionLeadToVenue);
+router.post("/acquisition/leads/:id/prepare-venue-draft", ...canManageAcquisition, createAcquisitionVenueDraft);
+router.post("/acquisition/leads/:id/verify-identity", ...canManageAcquisition, verifyAcquisitionLeadIdentity);
 router.delete("/acquisition/leads/:id", ...canManageAcquisition, deleteAcquisitionLead);
 router.post("/acquisition/leads/:id/interactions", ...canManageAcquisition, createAcquisitionInteraction);
 router.get("/me/claims", requireAuth, listMyClaims);

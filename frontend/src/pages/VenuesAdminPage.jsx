@@ -3340,7 +3340,7 @@ export default function VenuesAdminPage() {
         {pagedEvents.map((eventItem) => (
           <article key={eventItem.id} className="venue-card">
             <div>
-              {isHouseRole ?<small className="live-status live-status-live">Unidade ativa</small> : null}
+              {isHouseRole && eventItem.origin !== "automated" ?<small className="live-status live-status-live">Unidade ativa</small> : null}
               <h3>{eventItem.title}</h3>
               <p className="meta-line artist-inline-with-badge">
                 <span>{eventItem.artist}</span>
@@ -3348,13 +3348,14 @@ export default function VenuesAdminPage() {
               </p>
               <p className="meta-line">{eventItem.venue} - {eventItem.region}</p>
               <p className={`meta-line ${eventItem.status === "draft" ?"status-draft" : "live-status-live"}`}>
-                {eventItem.status === "draft" ?"Rascunho" : "Publicado"}
+                {eventItem.origin === "automated" ? "Encontrado em fonte pública · curadoria 77Gira" : eventItem.status === "draft" ?"Rascunho" : "Publicado"}
               </p>
               {eventItem.isRecurring ?(
                 <p className="meta-line">Recorrente: {(eventItem.recurrenceDays || []).join(", ") || "semanal"}</p>
               ) : null}
             </div>
             <div className="venue-actions">
+              {eventItem.origin === "automated" ? <Link className="chip" to={`/events/${eventItem.baseEventId || eventItem.id}`}>Ver no feed</Link> : <>
               <Link
                 className="chip"
                 to={buildAdvertiserIntentUrl({
@@ -3384,6 +3385,7 @@ export default function VenuesAdminPage() {
                 </button>
               ) : null}
               <button className="chip" onClick={() => handleEventDelete(eventItem.id)} disabled={deleteEventMutation.isPending}>Excluir</button>
+              </>}
             </div>
           </article>
         ))}

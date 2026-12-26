@@ -1476,6 +1476,7 @@ model Venue {
   activeImageAssetId                     String?               @unique
   openDays                               String[]
   visibilityStatus                       VenueVisibilityStatus @default(published)
+  creationOrigin                         String                @default("standard")
   visibilityChangedAt                    DateTime?
   createdByUserId                        String?
   managerUserId                          String?
@@ -1635,7 +1636,7 @@ model Event {
   type                 EventType
   tags                 String[]
   startDate            DateTime
-  endDate              DateTime
+  endDate              DateTime?
   isRecurring          Boolean    @default(false)
   recurrenceDays       String[]   @default([])
   recurrenceStartTime  String?
@@ -1651,11 +1652,16 @@ model Event {
   pricingPolicy        Json?
   status               String     @default("confirmed")
   isDemo               Boolean    @default(false)
+  origin               String     @default("manual")
+  acquisitionCandidateId String?  @unique
+  acquisitionSourceUrl String?
+  acquisitionObservedAt DateTime?
   createdByUserId      String?
 
   venueId   String
   venue     Venue  @relation(fields: [venueId], references: [id])
   createdBy User?  @relation("EventCreatedBy", fields: [createdByUserId], references: [id])
+  acquisitionCandidate AcquisitionEventCandidate? @relation("AutomatedCandidateEvent", fields: [acquisitionCandidateId], references: [id], onDelete: Restrict)
 
   artists             EventArtist[]
   markedBy            MarkedEvent[]
@@ -1995,6 +2001,7 @@ model AcquisitionLead {
   latitude           Float?
   longitude          Float?
   instagramUrl       String?
+  websiteUrl         String?
   phone              String?
   contactName        String?
   contactRole        String?
@@ -2016,6 +2023,9 @@ model AcquisitionLead {
   convertedVenue     Venue?                     @relation("AcquisitionLeadConvertedVenue", fields: [convertedVenueId], references: [id])
   interactions       AcquisitionInteraction[]
   statusHistory      AcquisitionStatusHistory[]
+  eventSources       AcquisitionEventSource[]
+  eventCandidates    AcquisitionEventCandidate[]
+  identityVerifications AcquisitionVenueIdentityVerification[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -2024,6 +2034,137 @@ model AcquisitionLead {
   @@index([temperature])
   @@index([nextFollowUpAt])
   @@index([city, region])
+}
+
+model AcquisitionEventSource {
+  id                String   @id @default(uuid())
+  leadId            String
+  type              String
+  url               String
+  urlKey            String
+  isWebsite         Boolean  @default(false)
+  eligibilityStatus String   @default("pending_review")
+  eligibilityNote   String?
+  reviewedAt        DateTime?
+  reviewedByUserId  String?
+  blockedByAdmin    Boolean  @default(false)
+  lastCheckedAt     DateTime?
+  lastSuccessAt     DateTime?
+  lastErrorAt       DateTime?
+  lastError         String?
+  metadata          Json?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  lead AcquisitionLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  evidences AcquisitionCandidateEvidence[]
+  captureRuns AcquisitionCaptureRun[]
+  identityVerifications AcquisitionVenueIdentityVerification[]
+
+  @@unique([leadId, urlKey])
+  @@index([leadId, eligibilityStatus])
+}
+
+model AcquisitionVenueIdentityVerification {
+  id               String   @id @default(uuid())
+  leadId           String
+  sourceId         String
+  sourceUrl        String
+  identityDigest   String   @db.VarChar(64)
+  pageSha256       String   @db.VarChar(64)
+  evidenceExcerpt  String
+  verifiedByUserId String?
+  verifiedAt       DateTime @default(now())
+
+  lead   AcquisitionLead        @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  source AcquisitionEventSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+
+  @@index([leadId, verifiedAt])
+}
+
+model AcquisitionEventCandidate {
+  id                 String   @id @default(uuid())
+  leadId             String
+  fingerprint        String
+  title              String
+  eventDate          String
+  startTime          String?
+  endTime            String?
+  normalizedPayload  Json
+  editorialResult    Json?
+  dedupeResult       Json?
+  processingStatus   String   @default("received")
+  withdrawnAt        DateTime?
+  reimportBlockedAt  DateTime?
+  firstObservedAt    DateTime
+  lastObservedAt     DateTime
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  lead      AcquisitionLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  evidences AcquisitionCandidateEvidence[]
+  publishedEvent Event? @relation("AutomatedCandidateEvent")
+
+  @@unique([leadId, fingerprint])
+  @@index([leadId, eventDate])
+  @@index([processingStatus, createdAt])
+}
+
+model AcquisitionDefaultPoster {
+  id            String   @id @default(uuid())
+  name          String
+  imageUrl      String
+  checksum      String   @unique
+  active        Boolean  @default(true)
+  lastUsedRound Int      @default(0)
+  createdAt     DateTime @default(now())
+}
+
+model AcquisitionPosterRotation {
+  id                Int      @id
+  round             Int      @default(1)
+  recentPosterIds   String[] @default([])
+  deferredPosterIds String[] @default([])
+}
+
+model AcquisitionCandidateEvidence {
+  id              String   @id @default(uuid())
+  candidateId     String
+  sourceId        String
+  sourceUrl       String
+  sourceUrlKey    String
+  externalEventId String?
+  observedAt      DateTime
+  confidence      Float
+  excerpt         String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  candidate AcquisitionEventCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  source    AcquisitionEventSource    @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, sourceId, sourceUrlKey])
+  @@unique([sourceId, externalEventId])
+  @@index([sourceId, observedAt])
+}
+
+model AcquisitionCaptureRun {
+  id          String   @id @default(uuid())
+  sourceId    String
+  trigger     String   @default("manual")
+  status      String   @default("started")
+  startedAt   DateTime @default(now())
+  finishedAt  DateTime?
+  itemsFound  Int      @default(0)
+  itemsSaved  Int      @default(0)
+  candidatesExtracted Int?
+  reimportsBlocked    Int?
+  error       String?
+
+  source AcquisitionEventSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, startedAt])
+  @@index([status, startedAt])
 }
 
 model AcquisitionStatusHistory {

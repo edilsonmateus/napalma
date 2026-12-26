@@ -35,7 +35,7 @@ function subscriptionIdentity(session) {
 }
 
 function startsCopy(event, now) {
-  if (event.startDate <= now && event.endDate >= now) return "Tá rolando agora";
+  if (event.endDate && event.startDate <= now && event.endDate >= now) return "Tá rolando agora";
   return `Começa às ${event.startDate.toLocaleTimeString("pt-BR", {
     hour: "2-digit",
     minute: "2-digit",
@@ -52,7 +52,7 @@ export async function findSuggestionForSession(session, { now = new Date() } = {
   const deliveredIds = delivered.map((item) => item.eventId);
   const events = await prisma.event.findMany({
     where: {
-      endDate: { gt: now },
+      OR: [{ endDate: { gt: now } }, { endDate: null, startDate: { gt: now } }],
       startDate: { lte: horizon },
       ...(deliveredIds.length ? { id: { notIn: deliveredIds } } : {})
     },
@@ -69,7 +69,7 @@ export async function findSuggestionForSession(session, { now = new Date() } = {
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
       const distanceKm = calculateDistanceKm(session.latitude, session.longitude, latitude, longitude);
       if (distanceKm > env.toNaPistaRadiusKm) return null;
-      const live = event.startDate <= now && event.endDate >= now;
+      const live = Boolean(event.endDate) && event.startDate <= now && event.endDate >= now;
       return { event, distanceKm, live, timeDelta: Math.abs(event.startDate.getTime() - now.getTime()) };
     })
     .filter(Boolean)
@@ -126,7 +126,7 @@ export async function deliverToNaPistaSession({ sessionId, eventId, identities =
     where: subscriptionIdentity(session),
     payload: {
       title: "Tô na Pista sugeriu:",
-      body: `${event.title} no ${event.venue.name} - ${startsCopy(event, now)}`,
+      body: `${event.origin === "automated" ? "Fonte pública: " : ""}${event.title} no ${event.venue.name} - ${startsCopy(event, now)}`,
       url: `/events/${event.id}`,
       tag: `77gira-to-na-pista-${session.id}-${event.id}`,
       actions: [{ action: "open", title: "Partiu Agora!" }]

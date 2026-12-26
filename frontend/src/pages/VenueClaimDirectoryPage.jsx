@@ -40,7 +40,7 @@ export default function VenueClaimDirectoryPage() {
   const [form, setForm] = useState(initialForm);
   const [inclusionForm, setInclusionForm] = useState(initialInclusionForm);
   const [message, setMessage] = useState("");
-  const venuesQuery = useVenuesQuery({ scope: "public" });
+  const venuesQuery = useVenuesQuery({ scope: "claim" });
   const claimsQuery = useMyClaimsQuery(true);
   const createClaim = useCreateClaimMutation();
   const { requestAcknowledgement, claimLegalModal } = useClaimLegalAcknowledgement();

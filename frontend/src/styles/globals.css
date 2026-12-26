@@ -5531,7 +5531,7 @@ a.strategic-partner-card:hover { border-color: #b8c7da; background: #fff; }
   list-style: none;
 }
 
-.acquisition-timeline li {
+.acquisition-timeline ol li {
   position: relative;
   display: grid;
   grid-template-columns: 12px 1fr;
@@ -5540,7 +5540,7 @@ a.strategic-partner-card:hover { border-color: #b8c7da; background: #fff; }
   padding-bottom: 12px;
 }
 
-.acquisition-timeline li:not(:last-child)::before {
+.acquisition-timeline ol li:not(:last-child)::before {
   content: "";
   position: absolute;
   top: 9px;
@@ -5569,24 +5569,69 @@ a.strategic-partner-card:hover { border-color: #b8c7da; background: #fff; }
   background: #e6b06f;
 }
 
-.acquisition-timeline li > div {
+.acquisition-timeline ol li > div {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.acquisition-timeline li strong {
+.acquisition-timeline ol li strong {
   color: #eef5fb;
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
 }
 
-.acquisition-timeline li span,
-.acquisition-timeline li small {
+.acquisition-timeline ol li span,
+.acquisition-timeline ol li small {
   color: rgba(183, 200, 215, 0.58);
   font-size: 9px;
   line-height: 1.4;
+}
+
+.acquisition-source-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.acquisition-source-list li {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px;
+  border: 1px solid rgba(183, 200, 215, 0.12);
+  border-radius: 7px;
+}
+
+.acquisition-source-list li > div:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.acquisition-source-list strong { color: #eef5fb; font-size: 12px; }
+.acquisition-source-list a { color: #9bc6ec; font-size: 11px; overflow-wrap: anywhere; }
+.acquisition-source-list small { color: #9fb8cd; font-size: 10px; }
+.acquisition-candidate-review { display: grid; gap: 7px; width: 100%; min-width: 0; }
+.acquisition-candidate-evidence { display: grid; gap: 3px; padding: 7px 9px; border-left: 2px solid rgba(155, 198, 236, 0.35); background: rgba(255, 255, 255, 0.025); }
+.acquisition-candidate-review-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; margin-top: 3px; }
+.acquisition-candidate-review-form label { display: grid; gap: 4px; color: #9fb8cd; font-size: 10px; }
+.acquisition-candidate-review-form label:last-of-type { grid-column: 1 / -1; }
+.acquisition-candidate-review-form input, .acquisition-candidate-review-form select { width: 100%; min-width: 0; padding: 9px 11px; }
+.acquisition-candidate-review-form button { grid-column: 1 / -1; justify-self: start; min-width: 150px; }
+.acquisition-source-actions { display: flex; flex-wrap: wrap; gap: 6px; max-width: 520px; }
+.acquisition-source-actions select { min-width: 120px; }
+.acquisition-source-actions input { min-width: 180px; flex: 1 1 180px; }
+.acquisition-source-form { display: grid; grid-template-columns: minmax(130px, 0.5fr) minmax(0, 1fr) auto; gap: 8px; }
+
+@media (max-width: 700px) {
+  .acquisition-source-list li { flex-direction: column; }
+  .acquisition-candidate-review-form { grid-template-columns: 1fr; }
+  .acquisition-source-form { grid-template-columns: 1fr; }
 }
 
 .ads-chart-grid {
@@ -9282,6 +9327,33 @@ button.venue-card {
   font-weight: 400;
 }
 
+.event-origin-note {
+  display: inline-block;
+  width: fit-content;
+  margin: 2px 0 4px;
+  padding: 3px 7px;
+  border: 1px solid var(--border-default);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.event-origin-disclosure {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 10px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.event-origin-disclosure strong { color: inherit; }
+.event-origin-disclosure p { margin: 5px 0 8px; }
+.event-origin-links { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.event-origin-links a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
 /* Balance the compact event card without changing its footprint: the schedule
  * status visually settles closer to the lower edge of the information area. */
 .event-flow-body > small.meta-line {
@@ -10597,6 +10669,12 @@ button.venue-card {
 
 .event-decision .event-detail-cover {
   height: 375px;
+}
+
+.event-detail-cover.event-detail-cover-illustrative {
+  background-color: #171719;
+  background-size: contain;
+  background-repeat: no-repeat;
 }
 
 .decision-card {

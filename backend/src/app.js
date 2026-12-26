@@ -41,6 +41,7 @@ export function createApp() {
   app.use(requestContext);
   app.use(
     cors({
+      exposedHeaders: ["Retry-After"],
       origin(origin, callback) {
         if (!origin) return callback(null, true);
         if (configuredOrigins.length === 0 && isDev) return callback(null, true);

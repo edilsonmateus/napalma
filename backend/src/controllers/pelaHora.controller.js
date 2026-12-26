@@ -99,6 +99,9 @@ async function buildItems(eventIds) {
   if (sorted.length !== eventIds.length) {
     return { error: { code: "event_not_found", message: "Um ou mais eventos nao foram encontrados." } };
   }
+  if (sorted.some((event) => !event.endDate)) {
+    return { error: { code: "event_end_unknown", message: "Um evento sem horário de término não pode compor o Pela Hora." } };
+  }
 
   let totalTransit = 0;
   let riskScore = 0;
@@ -172,7 +175,7 @@ export async function createPelaHora(req, res, next) {
   try {
     const payload = createSchema.parse(req.body);
     const built = await buildItems(payload.eventIds);
-    if (built.error) return res.status(404).json(built.error);
+    if (built.error) return res.status(built.error.code === "event_end_unknown" ? 409 : 404).json(built.error);
 
     const created = await prisma.itinerary.create({
       data: {
@@ -324,6 +327,7 @@ export async function suggestPelaHora(req, res, next) {
     const events = await prisma.event.findMany({
       where: {
         status: "confirmed",
+        endDate: { not: null },
         startDate: { gte: start, lte: end },
         venue: { ...(region ? { region } : {}), visibilityStatus: "published" }
       },

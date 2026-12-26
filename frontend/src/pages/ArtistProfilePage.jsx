@@ -203,6 +203,7 @@ export default function ArtistProfilePage() {
                       <div>
                         <h3>{venueName}</h3>
                         <p><CalendarClock size={14} /> {formatDate(event.startsAt)}</p>
+                        {event.origin === "automated" ? <p>Programação encontrada em fonte pública</p> : null}
                         <p><MapPin size={14} /> {venueLocationLine(event.venue)}</p>
                       </div>
                     </Link>
