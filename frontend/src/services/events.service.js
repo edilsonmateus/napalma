@@ -578,6 +578,23 @@ export async function getAcquisitionEventCandidates(params = {}) {
   return data;
 }
 
+export async function getAcquisitionDefaultPosters() {
+  const { data } = await api.get("/acquisition/default-posters");
+  return data.items;
+}
+
+export async function uploadAcquisitionDefaultPoster(file) {
+  const body = new FormData();
+  body.append("file", file);
+  const { data } = await api.post("/acquisition/default-posters", body, { timeout: 45_000 });
+  return data;
+}
+
+export async function updateAcquisitionDefaultPoster(id, active) {
+  const { data } = await api.patch(`/acquisition/default-posters/${id}`, { active });
+  return data.item;
+}
+
 export async function reviewAcquisitionEventCandidate(id, payload) {
   const { data } = await api.patch(`/acquisition/event-candidates/${id}/editorial-review`, payload);
   return data;

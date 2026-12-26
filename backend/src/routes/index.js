@@ -85,6 +85,7 @@ import {
 } from "../controllers/acquisition.controller.js";
 import { createAcquisitionVenueDraft, verifyAcquisitionLeadIdentity } from "../controllers/acquisitionProfile.controller.js";
 import { getAcquisitionVenuesToMonitor, listAcquisitionEventCandidates, publishAcquisitionEventCandidate, reviewAcquisitionEventCandidate, searchAcquisitionExistingEvents, submitAcquisitionEventCandidates, withdrawAcquisitionEventCandidate } from "../controllers/eventCandidates.controller.js";
+import { createAcquisitionDefaultPoster, listAcquisitionDefaultPosters, updateAcquisitionDefaultPoster } from "../controllers/acquisitionDefaultPosters.controller.js";
 import { runAcquisitionSourceManual } from "../controllers/acquisitionCapture.controller.js";
 import { createClaimRequest, decideClaim, getOperationsClaimDetail, listClaims, listMyClaims, listOperationsClaims } from "../controllers/claims.controller.js";
 import { getOperationsModerationQueue, getOperationsSettingsOverview, listOperationsAccessGrants, setOperationsAccessGrant } from "../controllers/operations.controller.js";
@@ -350,6 +351,9 @@ router.post("/acquisition/event-candidates", ...canManageAcquisition, submitAcqu
 router.patch("/acquisition/event-candidates/:id/editorial-review", ...canManageAcquisition, reviewAcquisitionEventCandidate);
 router.post("/acquisition/event-candidates/:id/publish", ...canManageAcquisition, publishAcquisitionEventCandidate);
 router.post("/acquisition/event-candidates/:id/withdraw", ...canManageAcquisition, withdrawAcquisitionEventCandidate);
+router.get("/acquisition/default-posters", ...canManageAcquisition, listAcquisitionDefaultPosters);
+router.post("/acquisition/default-posters", ...canManageAcquisition, uploadLimiter, imageUpload.single("file"), createAcquisitionDefaultPoster);
+router.patch("/acquisition/default-posters/:id", ...canManageAcquisition, updateAcquisitionDefaultPoster);
 router.post("/acquisition/event-sources/:sourceId/run-manual", ...canManageAcquisition, runAcquisitionSourceManual);
 router.get("/acquisition/analytics", ...canManageAcquisition, getAcquisitionAnalytics);
 router.post("/acquisition/leads", ...canManageAcquisition, createAcquisitionLead);

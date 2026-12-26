@@ -250,6 +250,19 @@ Antes de cada etapa: reler as quatro referências iniciais, revalidar premissas 
 3. Preparar o piloto controlado em produção após aprovação. A rota atual bloqueia publicação em produção. A configuração de produção deve nascer desligada, limitar o piloto às casas aprovadas e ter migração, desativação e procedimento de retirada conferidos em homologação. As ilustrações definitivas precisam estar em mídia acessível pela produção.
 4. Antes de executar sem supervisão, integrar a classificação semântica prevista, agendamento, alertas de fonte e registro de custo. MCP é adaptador posterior. A retirada da programação demonstrativa depende da cobertura real após a estabilização.
 
+### Artes padrão para eventos de fonte pública
+
+- Em **Aquisição → Artes padrão de eventos públicos**, o administrador pode enviar várias artes, conferir as miniaturas e ativar ou desativar cada uma. O banco guarda a URL, o estado e o controle de uso. O upload aceita JPG, PNG e WebP de até 5 MB por arquivo, converte para WebP e guarda os arquivos no localhost durante o desenvolvimento ou no Cloudflare R2 em produção. Para a capa da timeline, o tamanho recomendado é 1080 × 1350 px (4:5).
+- Ao publicar um evento garimpado sem arte, o backend sorteia uma imagem ativa ainda não usada na rodada e grava a URL em `Event.posterImageUrl` na mesma transação. As artes mais recentes ficam para o fim da rodada seguinte, conforme a quantidade disponível. Uma arte nova pode entrar na rodada em andamento. Desativar uma imagem preserva a capa dos eventos já publicados. Se a biblioteca estiver vazia, o evento usa a capa em degradê.
+- O cadastro de artes e a publicação estão sujeitos a controles separados. A rota de publicação do Garimpeiro continua restrita ao localhost com `GARIMPEIRO_LOCAL_PUBLICATION_ENABLED=true`.
+
+#### Importação do acervo para o Cloudflare R2
+
+1. Usar a pasta **Acervo de Imagens Eventos Padrão** como origem dos arquivos. No inventário inicial, os 23 PNGs passam pelo conversor atual e produzem 23 WebPs distintos, de 67,7 MB para 5,7 MB no total. O acervo contém a mesma imagem hoje vinculada ao Pagode dos Meninos no localhost, com o nome **Trio Alegre em Festa Aquarelada**.
+2. Em homologação com R2, enviar primeiro duas ou três artes pelo painel **Aquisição → Artes padrão de eventos públicos**. Conferir a URL HTTPS, o tipo `image/webp`, a miniatura e o enquadramento 4:5 na timeline em desktop e mobile. O conversor respeita a proporção original e a timeline preenche a capa com recorte central. Conferir especialmente as imagens 2:3 e as mais próximas do quadrado.
+3. O acervo inicial é carregado por migração, que cadastra as URLs HTTPS do lote validado no R2. O checksum identifica cada arquivo e evita registrar cópias. Novas artes entram pelo painel, que converte os originais e, em produção, grava os WebPs em `events/garimpeiro-posters/`. O painel pausa e retoma o envio ao atingir o limite de 20 uploads por minuto.
+4. Conferir a contagem no painel e usar eventos de teste para verificar que as capas sorteadas são entregues pelo R2 e permanecem ao recarregar a timeline. A migração disponibiliza o acervo mesmo com a publicação do Garimpeiro bloqueada em produção. A liberação da publicação segue as condições do piloto acima. Para tirar uma arte do rodízio depois, desativá-la no painel e preservar o arquivo usado por eventos já publicados.
+
 ### Piloto local em três casas — fim de semana de 25 a 27/12/2026
 
 Janela de sexta a domingo, no fuso de São Paulo. Comparação de programação anunciada com o que o coletor extraiu. A conferência não comprova realização presencial nem mede ausência de eventos quando não existe agenda datada. Páginas de terceiros serviram somente para comparação pontual, sem ingestão.

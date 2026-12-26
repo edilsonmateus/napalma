@@ -2110,6 +2110,23 @@ model AcquisitionEventCandidate {
   @@index([processingStatus, createdAt])
 }
 
+model AcquisitionDefaultPoster {
+  id            String   @id @default(uuid())
+  name          String
+  imageUrl      String
+  checksum      String   @unique
+  active        Boolean  @default(true)
+  lastUsedRound Int      @default(0)
+  createdAt     DateTime @default(now())
+}
+
+model AcquisitionPosterRotation {
+  id                Int      @id
+  round             Int      @default(1)
+  recentPosterIds   String[] @default([])
+  deferredPosterIds String[] @default([])
+}
+
 model AcquisitionCandidateEvidence {
   id              String   @id @default(uuid())
   candidateId     String

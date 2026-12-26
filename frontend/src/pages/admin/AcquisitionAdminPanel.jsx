@@ -3,6 +3,7 @@ import "leaflet/dist/leaflet.css";
 import "../../styles/acquisition-map-interactions.css";
 import { Link } from "react-router-dom";
 import AcquisitionConversionDialog from "../../components/common/AcquisitionConversionDialog";
+import AcquisitionDefaultPosters from "./AcquisitionDefaultPosters";
 import { missingAcquisitionVenueFields } from "../../utils/acquisitionConversion";
 import { CircleMarker, MapContainer, Popup, TileLayer, useMap } from "react-leaflet";
 import {
@@ -960,6 +961,8 @@ export default function AcquisitionAdminPanel({ onToast }) {
       </div>
 
       <div className="admin-content-divider" />
+
+      <AcquisitionDefaultPosters />
 
       <AcquisitionIntelligence filters={analyticsFilters} onFilterChange={handleAnalyticsFilterChange} />
 

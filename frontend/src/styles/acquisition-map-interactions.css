@@ -77,3 +77,53 @@
   font-size: 10px;
   line-height: 1.35;
 }
+.acquisition-posters {
+  padding: 16px 18px;
+}
+
+.acquisition-posters summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+
+.acquisition-posters-upload,
+.acquisition-posters-upload label {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.acquisition-posters-upload input {
+  max-width: 100%;
+}
+
+.acquisition-poster-errors {
+  margin: 0;
+  padding-inline-start: 20px;
+  overflow-wrap: anywhere;
+}
+
+.acquisition-posters-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 135px), 1fr));
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.acquisition-posters-grid li {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.acquisition-posters-grid img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  border-radius: 4px;
+  background: #121820;
+}

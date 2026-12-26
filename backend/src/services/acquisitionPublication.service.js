@@ -4,6 +4,7 @@ import { editorialWithCurrentReview } from "./acquisitionEditorial.service.js";
 import { assessCandidateMatches, localDateAndTime } from "./acquisitionCandidateMatching.service.js";
 import { eventCandidateSchema, findEventsOnCandidateDate, sourceMatchesEvidence } from "./eventCandidateIngestion.service.js";
 import { GARIMPEIRO_PROFILE_ORIGIN } from "./acquisitionProfilePreparation.service.js";
+import { assignAcquisitionDefaultPoster } from "./acquisitionDefaultPoster.service.js";
 
 export function acquisitionPublicationEnabled() {
   return process.env.NODE_ENV !== "production" && process.env.GARIMPEIRO_LOCAL_PUBLICATION_ENABLED === "true";
@@ -15,7 +16,7 @@ const includes = {
     convertedVenue: { include: { _count: { select: { managerAccesses: true } } } }
   } },
   evidences: { include: { source: true } },
-  publishedEvent: { select: { id: true, status: true, origin: true } }
+  publishedEvent: { select: { id: true, status: true, origin: true, posterImageUrl: true, imageUrl: true } }
 };
 
 async function withCandidate(prisma, id, action) {
@@ -36,6 +37,16 @@ function saoPauloInstant(date, time) {
 
 export async function publishAcquisitionCandidate(prisma, id, actorUserId) {
   if (!acquisitionPublicationEnabled()) return { status: 409, reasons: ["publication_disabled"] };
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await publishCandidate(prisma, id, actorUserId);
+    } catch (error) {
+      if (error?.code !== "P2034" || attempt >= 4) throw error;
+    }
+  }
+}
+
+function publishCandidate(prisma, id, actorUserId) {
   return withCandidate(prisma, id, async (tx, candidate) => {
     if (candidate.reimportBlockedAt) return { status: 409, reasons: ["reimport_blocked"] };
     if (candidate.publishedEvent?.status === "confirmed") return { status: 200, eventId: candidate.publishedEvent.id };
@@ -77,6 +88,10 @@ export async function publishAcquisitionCandidate(prisma, id, actorUserId) {
       ticketType: payload.price.type, priceMin: payload.price.min, priceMax: payload.price.max, ticketUrl: payload.ticketUrl,
       status: "confirmed", acquisitionSourceUrl: evidence.sourceUrl, acquisitionObservedAt: evidence.observedAt
     };
+    if (!candidate.publishedEvent?.posterImageUrl && !candidate.publishedEvent?.imageUrl) {
+      const poster = await assignAcquisitionDefaultPoster(tx);
+      if (poster) data.posterImageUrl = poster.imageUrl;
+    }
     const event = candidate.publishedEvent
       ? await tx.event.update({ where: { id: candidate.publishedEvent.id, origin: "automated" }, data })
       : await tx.event.create({ data: { ...data, venueId: venue.id, origin: "automated", acquisitionCandidateId: id } });
