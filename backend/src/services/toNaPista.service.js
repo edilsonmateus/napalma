@@ -1,6 +1,7 @@
 import { env } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
 import { hasPushConfig, sendPushToSubscriptions } from "./push.service.js";
+import { isEventDemoVisible, publicEventDemoFilter } from "./demoEventVisibility.service.js";
 
 const INITIAL_NOTIFICATION_DELAY_MS = 3 * 60 * 1000;
 
@@ -55,6 +56,7 @@ export async function findSuggestionForSession(session, { now = new Date() } = {
       OR: [{ endDate: { gt: now } }, { endDate: null, startDate: { gt: now } }],
       startDate: { lte: horizon },
       startTimeKnown: true,
+      ...publicEventDemoFilter(),
       ...(deliveredIds.length ? { id: { notIn: deliveredIds } } : {})
     },
     include: { venue: true },
@@ -99,7 +101,7 @@ export async function deliverToNaPistaSession({ sessionId, eventId, identities =
   }
 
   const event = await prisma.event.findUnique({ where: { id: eventId }, include: { venue: true } });
-  if (!event) throw new ToNaPistaServiceError("event_not_found", 404);
+  if (!event || !isEventDemoVisible(event)) throw new ToNaPistaServiceError("event_not_found", 404);
 
   let delivery;
   try {

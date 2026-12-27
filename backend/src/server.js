@@ -26,7 +26,9 @@ try {
 
 try {
   const demoRefresh = await refreshDemoEventDates({ force: true });
-  console.log(`Agenda demo pronta: ${demoRefresh.updated} eventos; ${demoRefresh.recognized} reconhecidos.`);
+  if (!demoRefresh.skipped) {
+    console.log(`Agenda demo pronta: ${demoRefresh.updated} eventos; ${demoRefresh.recognized} reconhecidos.`);
+  }
 } catch (error) {
   // A agenda de demonstração nunca deve impedir a API real de iniciar.
   console.error("Erro ao preparar agenda demo:", error);

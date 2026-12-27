@@ -4,6 +4,10 @@ import { refreshDemoEventDates } from "../src/services/demoEventsRefresh.service
 
 async function main() {
   const result = await refreshDemoEventDates({ force: true });
+  if (result.skipped) {
+    console.log("Atualização de eventos demo desativada por DEMO_EVENTS_ENABLED=false.");
+    return;
+  }
   console.log(`Eventos demo reconhecidos: ${result.recognized}. Datas atualizadas: ${result.updated}. Eventos reais preservados.`);
 }
 

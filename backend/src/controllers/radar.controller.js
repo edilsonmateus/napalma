@@ -4,6 +4,7 @@ import { refreshUserAchievements } from "../utils/achievements.js";
 import { formatPriceLabel, formatPriceSecondaryLabel } from "../utils/price.js";
 import { cancelRadarEventReminders, scheduleRadarEventReminder } from "../services/eventReminder.service.js";
 import { publicVenueRelationWhere } from "../services/venueVisibility.service.js";
+import { publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
 
 const eventIdSchema = z.object({
   eventId: z.string().uuid()
@@ -34,7 +35,7 @@ function mapRadarEvent(markedEvent) {
 export async function listMyRadar(req, res, next) {
   try {
     const items = await prisma.markedEvent.findMany({
-      where: { userId: req.user.id },
+      where: { userId: req.user.id, event: publicEventDemoFilter() },
       include: {
         event: {
           include: {
@@ -60,7 +61,7 @@ export async function markEventInRadar(req, res, next) {
     const { eventId } = eventIdSchema.parse(req.params);
 
     const eventExists = await prisma.event.findFirst({
-      where: { id: eventId, status: "confirmed", venue: publicVenueRelationWhere() },
+      where: { id: eventId, status: "confirmed", ...publicEventDemoFilter(), venue: publicVenueRelationWhere() },
       select: { id: true }
     });
 

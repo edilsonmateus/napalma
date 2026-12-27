@@ -111,7 +111,7 @@ Critérios de aceite: (1) a API informa origem confiável para cada item; (2) a 
 - [ ] Metas iniciais da especificação: precisão ≥95%, duplicidade publicada ≤2%, ≥80% sem intervenção. São metas, não garantia.
 - [ ] Checar reivindicação posterior sem duplicar casa/evento; desligar chave deve interromper novas publicações sem tocar conteúdo oficial.
 - [x] Criar relatório local somente leitura de prontidão do piloto, separado da publicação. `npm run garimpeiro:pilot-readiness` lista todas as oportunidades, lacunas de identidade, revisão de fontes, candidatos e coexistência com demos. Ainda falta observabilidade operacional da coleta e publicação reais.
-- [ ] **Marco de substituição da programação demonstrativa:** quando os eventos garimpados estiverem funcionando em produção com cobertura, atualização e qualidade suficientes para sustentar a timeline, retirar os eventos mockup da exibição pública. O momento exato depende de medição e revisão da agenda real; a implementação do Garimpeiro, por si só, não desliga os mocks.
+- [x] **Controle para substituir a programação demonstrativa:** `DEMO_EVENTS_ENABLED=false` retira os mockups das agendas públicas e pausa a renovação de suas datas. A configuração de cada ambiente é independente.
 - [ ] Validar a timeline antes e depois do desligamento, inclusive fim de semana, busca, páginas de casa/evento, Radar e ausência de duplicatas; manter o caminho de reversão operacional até a cobertura estar estável.
 
 ### 8. Plugin/MCP e scheduler — dificuldade alta, risco operacional médio
@@ -377,3 +377,9 @@ Os itens abaixo registram o diagnóstico inicial de 08/11. A atualização de 27
 - A publicação administrativa em produção usa `GARIMPEIRO_PUBLICATION_ENABLED=true` no backend. Em desenvolvimento, a chave é `GARIMPEIRO_LOCAL_PUBLICATION_ENABLED=true`. O backend inicia com publicação desligada se a chave correspondente estiver ausente.
 - Conferir o deploy e `/health/ready` após as migrações. Em Garimpeiro, conferir as fontes gerais aprovadas, garimpar o período, confirmar o local dos candidatos que precisam de revisão e usar **Publicar elegíveis na timeline**. Verificar os eventos na página pública e conferir o histórico de auditoria.
 - A fila de cada ambiente usa sua própria base. A cobertura de produção deve ser conferida na coleta e publicação daquele ambiente. A variável pode ser desligada para suspender novas publicações. Eventos publicados podem ser retirados no painel de Garimpeiro, com opção de bloquear a reimportação.
+
+## Desativação dos eventos demonstrativos
+
+- No backend do Render, configure `DEMO_EVENTS_ENABLED=false` e faça o deploy. A configuração oculta apenas registros marcados com `isDemo=true` nas agendas públicas e impede a renovação de suas datas na inicialização, pelo agendador e pelo comando manual. A produção também deixa de recorrer aos eventos fictícios do frontend durante falhas da API.
+- Confira em `/api/events?scope=public` que os eventos de origem `demo` sumiram e compare os IDs dos eventos oficiais (`manual`) e garimpados (`automated`) de antes e depois. Confira também um link direto de evento demonstrativo e a timeline.
+- Os registros demonstrativos ficam no banco. Para reativar agenda e atualização de datas, altere a chave para `true` e faça um novo deploy. O localhost pode manter sua própria configuração.

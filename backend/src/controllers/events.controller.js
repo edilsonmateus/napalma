@@ -3,6 +3,7 @@ import { prisma } from "../lib/prisma.js";
 import { canManageEvent } from "../lib/access.control.js";
 import { formatPriceLabel, formatPriceSecondaryLabel } from "../utils/price.js";
 import { isVenuePubliclyEligible } from "../services/venueVisibility.service.js";
+import { isEventDemoVisible, publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
 
 const querySchema = z.object({
   region: z.string().trim().min(1).optional(),
@@ -319,6 +320,7 @@ export async function listEvents(req, res, next) {
     const items = await prisma.event.findMany({
       where: {
         status: includeDraftsSafe ? undefined : "confirmed",
+        ...(!useManagedScope ? publicEventDemoFilter() : {}),
         ...(isProducer
           ? {
               OR: [
@@ -379,7 +381,7 @@ export async function getOperationsAgendaExport(req, res, next) {
     // Midday avoids changing the selected calendar day when the server runs in UTC.
     const selectedDay = new Date(`${date}T12:00:00.000Z`);
     const events = await prisma.event.findMany({
-      where: { status: "confirmed" },
+      where: { status: "confirmed", ...publicEventDemoFilter() },
       include: {
         venue: true,
         artists: {
@@ -555,7 +557,7 @@ export async function getEventById(req, res, next) {
     }
 
     const role = req.user?.role;
-    const canReadManaged = ["admin", "producer", "venue_manager"].includes(role) && canManageEvent(req.user, event);
+    const canReadManaged = req.query?.scope !== "public" && ["admin", "producer", "venue_manager"].includes(role) && canManageEvent(req.user, event);
     if (event.status === "draft" && (event.origin === "automated" || !canReadManaged)) {
       return res.status(404).json({
         error: "event_not_found",
@@ -563,7 +565,7 @@ export async function getEventById(req, res, next) {
       });
     }
 
-    if (!canReadManaged && !isVenuePubliclyEligible(event.venue)) {
+    if (!canReadManaged && (!isVenuePubliclyEligible(event.venue) || !isEventDemoVisible(event))) {
       return res.status(404).json({
         error: "event_not_found",
         message: "Evento nao encontrado."

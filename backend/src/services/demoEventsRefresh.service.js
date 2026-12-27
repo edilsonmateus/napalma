@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import { demoEventsEnabled } from "./demoEventVisibility.service.js";
 import { buildDemoEventWindow } from "../../prisma/lib/demo-event-schedule.js";
 import {
   DEMO_PRODUCER_EMAIL,
@@ -49,6 +50,7 @@ async function recognizeLegacyDemoEvents() {
  * calendar. It never creates, deletes, or changes events outside that fixture.
  */
 export async function refreshDemoEventDates({ force = false, now = new Date() } = {}) {
+  if (!demoEventsEnabled()) return { skipped: true, recognized: 0, updated: 0 };
   const dayKey = getSaoPauloDayKey(now);
   if (!force && lastRefreshDayKey === dayKey) {
     return { skipped: true, recognized: 0, updated: 0 };
@@ -76,7 +78,7 @@ export async function refreshDemoEventDates({ force = false, now = new Date() } 
 }
 
 export function startDemoEventRefreshScheduler() {
-  if (refreshScheduler) return;
+  if (!demoEventsEnabled() || refreshScheduler) return;
   refreshScheduler = setInterval(() => {
     refreshDemoEventDates()
       .then((result) => {

@@ -34,12 +34,12 @@ export async function getEvents(params = {}) {
   try {
     const { data } = await api.get("/events", { params });
     if (!data?.items || !Array.isArray(data.items)) {
-      if (allowMockFallback) return fallbackEvents;
+      if (import.meta.env.DEV) return fallbackEvents;
       throw new Error("invalid_events_response");
     }
     return data.items;
   } catch (error) {
-    if (allowMockFallback) return fallbackEvents;
+    if (import.meta.env.DEV) return fallbackEvents;
     throw error;
   }
 }
@@ -50,7 +50,7 @@ export async function getEventById(id) {
 }
 
 export async function getPublicEventById(id) {
-  const { data } = await api.get(`/events/${id}`);
+  const { data } = await api.get(`/events/${id}`, { params: { scope: "public" } });
   return data.publicItem;
 }
 

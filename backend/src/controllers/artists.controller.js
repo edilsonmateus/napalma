@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { canManageArtist } from "../lib/access.control.js";
+import { publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
 
 const querySchema = z.object({
   q: z.string().trim().min(1).optional(),
@@ -164,6 +165,7 @@ export async function getArtistProfile(req, res, next) {
     const events = await prisma.event.findMany({
       where: {
         status: "confirmed",
+        ...publicEventDemoFilter(),
         startDate: { gte: now },
         artists: { some: { artistId: id } }
       },

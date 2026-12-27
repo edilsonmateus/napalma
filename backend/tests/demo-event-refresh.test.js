@@ -1,12 +1,38 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildDemoEventWindow, DEMO_DAY_OFFSETS } from "../prisma/lib/demo-event-schedule.js";
 import { loadDemoFixtureKeys } from "../prisma/lib/demo-event-fixtures.js";
+import { isEventDemoVisible, publicEventDemoFilter } from "../src/services/demoEventVisibility.service.js";
+import { refreshDemoEventDates, startDemoEventRefreshScheduler } from "../src/services/demoEventsRefresh.service.js";
 
 const backendRoot = path.resolve(import.meta.dirname, "..");
 
 describe("safe demo event refresh", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hides only demo events and skips forced refresh and scheduling when disabled", async () => {
+    vi.stubEnv("DEMO_EVENTS_ENABLED", "false");
+    expect(publicEventDemoFilter()).toEqual({ isDemo: false });
+    expect(isEventDemoVisible({ isDemo: true })).toBe(false);
+    expect(isEventDemoVisible({ isDemo: false, origin: "manual" })).toBe(true);
+    expect(isEventDemoVisible({ isDemo: false, origin: "automated" })).toBe(true);
+    expect(await refreshDemoEventDates({ force: true })).toEqual({ skipped: true, recognized: 0, updated: 0 });
+    const scheduler = vi.spyOn(globalThis, "setInterval");
+    try {
+      startDemoEventRefreshScheduler();
+      expect(scheduler).not.toHaveBeenCalled();
+    } finally {
+      scheduler.mockRestore();
+    }
+  });
+
+  it("preserves and can restore demo visibility per environment", () => {
+    vi.stubEnv("DEMO_EVENTS_ENABLED", undefined);
+    expect(publicEventDemoFilter()).toEqual({});
+    vi.stubEnv("DEMO_EVENTS_ENABLED", "true");
+    expect(isEventDemoVisible({ isDemo: true })).toBe(true);
+  });
   it("keeps the fixture schedule inside the next five days", () => {
     const now = new Date("2026-07-20T10:30:00-03:00");
     const windows = DEMO_DAY_OFFSETS.map((_, index) => buildDemoEventWindow(index, now));

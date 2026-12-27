@@ -2,6 +2,7 @@ import { z } from "zod";
 import { randomBytes } from "node:crypto";
 import { prisma } from "../lib/prisma.js";
 import { isVenuePubliclyEligible, publicVenueRelationWhere } from "../services/venueVisibility.service.js";
+import { isEventDemoVisible, publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
 
 const createSchema = z.object({
   title: z.string().min(3).max(80),
@@ -89,7 +90,7 @@ function generateShareToken() {
 
 async function buildItems(eventIds) {
   const events = await prisma.event.findMany({
-    where: { id: { in: eventIds }, status: "confirmed", venue: publicVenueRelationWhere() },
+    where: { id: { in: eventIds }, status: "confirmed", ...publicEventDemoFilter(), venue: publicVenueRelationWhere() },
     include: {
       venue: true,
       artists: { include: { artist: true }, orderBy: { order: "asc" } }
@@ -306,7 +307,7 @@ export async function getPublicPelaHoraShare(req, res, next) {
       }
     });
     if (!item) return res.status(404).json({ error: "shared_itinerary_not_found", message: "Este roteiro nao esta mais disponivel." });
-    if (item.items.some((row) => !isVenuePubliclyEligible(row.event?.venue))) {
+    if (item.items.some((row) => !isVenuePubliclyEligible(row.event?.venue) || !isEventDemoVisible(row.event))) {
       return res.status(404).json({ error: "shared_itinerary_not_found", message: "Este roteiro nao esta mais disponivel." });
     }
     res.set("Cache-Control", "public, max-age=120, stale-while-revalidate=300");
@@ -327,6 +328,7 @@ export async function suggestPelaHora(req, res, next) {
     const events = await prisma.event.findMany({
       where: {
         status: "confirmed",
+        ...publicEventDemoFilter(),
         endDate: { not: null },
         startDate: { gte: start, lte: end },
         venue: { ...(region ? { region } : {}), visibilityStatus: "published" }

@@ -3,6 +3,7 @@ import { env } from "../config/env.js";
 import { prisma } from "../lib/prisma.js";
 import { hasPushConfig, sendPushToSubscriptions } from "./push.service.js";
 import { isVenuePubliclyEligible } from "./venueVisibility.service.js";
+import { isEventDemoVisible } from "./demoEventVisibility.service.js";
 
 const THREE_HOURS_MS = 3 * 60 * 60 * 1000;
 const CANCELLED_EVENT_STATUSES = new Set(["cancelled", "canceled"]);
@@ -16,6 +17,7 @@ export function getRadarReminderSchedule(startAt, now = new Date()) {
 
 function isEligibleEvent(event, now = new Date()) {
   return event
+    && isEventDemoVisible(event)
     && event.startTimeKnown !== false
     && !CANCELLED_EVENT_STATUSES.has(String(event.status || "").toLowerCase())
     && (!event.venue || isVenuePubliclyEligible(event.venue))
