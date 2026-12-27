@@ -16,6 +16,7 @@ export function getRadarReminderSchedule(startAt, now = new Date()) {
 
 function isEligibleEvent(event, now = new Date()) {
   return event
+    && event.startTimeKnown !== false
     && !CANCELLED_EVENT_STATUSES.has(String(event.status || "").toLowerCase())
     && (!event.venue || isVenuePubliclyEligible(event.venue))
     && new Date(event.startDate) > now;

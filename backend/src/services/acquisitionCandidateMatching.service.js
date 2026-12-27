@@ -29,7 +29,7 @@ export function localDateAndTime(value) {
 export function occurrenceOnDate(event, date) {
   if (!event.isRecurring) {
     const local = localDateAndTime(event.startDate);
-    return local.date === date ? local : null;
+    return local.date === date ? { ...local, time: event.startTimeKnown === false ? null : local.time } : null;
   }
   const weekday = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"][new Date(`${date}T12:00:00Z`).getUTCDay()];
   if (!event.recurrenceDays?.includes(weekday)) return null;

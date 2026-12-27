@@ -3,6 +3,10 @@ import { Link } from "react-router-dom";
 import "../../styles/acquisition-map-interactions.css";
 import AcquisitionCaptureForm, { formatCaptureRange } from "./AcquisitionCaptureForm";
 import AcquisitionDefaultPosters from "./AcquisitionDefaultPosters";
+import GarimpeiroGlobalSources from "./GarimpeiroGlobalSources";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api } from "../../services/api";
+import { addCalendarDays, saoPauloDateKey } from "../../utils/exploreDateScope";
 import {
   useAcquisitionEventCandidatesQuery,
   useAcquisitionLeadsQuery,
@@ -31,16 +35,15 @@ const sourceEligibilityLabels = {
 
 const candidateReadinessLabels = {
   editorial_unconfirmed: "classificação editorial pendente",
-  start_time_missing: "horário de início ausente",
   event_start_passed: "o horário de início já passou",
-  end_date_ambiguous: "término anterior ao início; confirmar a data do fim",
+  event_date_passed: "a data do evento já passou",
   dedupe_unconfirmed: "comparação de duplicidade ainda não confirmou ausência de conflito",
   source_evidence_missing: "evidência da fonte ausente",
   source_ineligible: "fonte bloqueada ou não elegível",
   venue_identity_incomplete: "nome ou endereço da casa incompleto",
   venue_identity_conflict: "outra oportunidade usa o mesmo endereço ou domínio oficial",
   venue_official_domain_unverified: "domínio oficial da casa não confirmado pela evidência",
-  venue_identity_unverified: "nome e endereço da casa ainda não verificados em fonte oficial elegível",
+  venue_identity_unverified: "nome e endereço do local ainda não verificados",
   venue_identity_mismatch: "perfil vinculado não confere com nome, cidade e endereço da oportunidade",
   venue_profile_missing: "perfil público da casa ainda não vinculado",
   venue_claimed: "casa já reivindicada; usar fluxo oficial",
@@ -48,7 +51,10 @@ const candidateReadinessLabels = {
 };
 
 const curationMessages = {
-  publication_disabled: "Publicação de teste desligada neste ambiente.",
+  publication_error: "Não foi possível publicar. Tente novamente.",
+  invalid_candidate: "Dados do candidato incompletos.",
+  invalid_candidate_time: "Horário inválido ou já encerrado.",
+  publication_disabled: "Publicação do Garimpeiro desligada neste ambiente.",
   reimport_blocked: "A reimportação deste evento está bloqueada.",
   new_observation_required: "Garimpe a fonte novamente antes de republicar.",
   venue_visibility_restricted: "O estado de visibilidade da casa impede a publicação."
@@ -61,7 +67,9 @@ const editorialReasonLabels = {
   conflicting_genres: "há estilos conflitantes",
   out_of_scope_genre: "estilo fora do recorte",
   admin_eligible: "confirmado pela equipe",
-  admin_not_eligible: "descartado pela equipe"
+  admin_not_eligible: "descartado pela equipe",
+  trusted_editorial_source: "aprovado automaticamente pela fonte editorial",
+  admin_uncertain: "mantido pendente pela equipe"
 };
 
 const curationViews = [
@@ -85,8 +93,28 @@ function SourceCaptureRun({ run }) {
   </>;
 }
 
+function DiscoveredVenueVerification({ leadId }) {
+  const queryClient = useQueryClient();
+  const verify = useMutation({
+    mutationFn: (data) => api.post(`/acquisition/discovered-venues/${leadId}/verify`, data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] })
+  });
+  return <form className="acquisition-candidate-review-form" onSubmit={(event) => {
+    event.preventDefault();
+    verify.mutate(Object.fromEntries(new FormData(event.currentTarget)));
+  }}>
+    <label>Rua e número<input name="address" required maxLength={240} placeholder="Rua, número" /></label>
+    <label>Bairro<input name="neighborhood" required maxLength={100} /></label>
+    <label>Região<input name="region" required maxLength={100} /></label>
+    <label>Página pública consultada<input name="evidenceUrl" type="url" required maxLength={2048} /></label>
+    <button className="chip" type="submit" disabled={verify.isPending}>Confirmar local</button>
+    {verify.isError ? <p role="alert">{verify.error.response?.data?.message || "Não foi possível confirmar o local."}</p> : null}
+  </form>;
+}
+
 function CandidateEditorialReview({ candidate, onReview, onCurate, saving }) {
   const prior = candidate.editorialResult?.manualReview;
+  const [expanded, setExpanded] = useState(false);
   const [decision, setDecision] = useState(prior?.decision || "uncertain");
   const [reason, setReason] = useState(prior?.reason || "");
   const [evidenceId, setEvidenceId] = useState(prior?.evidenceId || candidate.evidences?.[0]?.id || "");
@@ -97,37 +125,80 @@ function CandidateEditorialReview({ candidate, onReview, onCurate, saving }) {
   const blocked = Boolean(candidate.reimportBlockedAt);
   const needsRecollection = candidate.withdrawnAt && new Date(candidate.lastObservedAt) <= new Date(candidate.withdrawnAt);
   const canPublish = candidate.publicationEnabled && candidate.readiness?.readyForPublication && !published && !blocked && !needsRecollection;
-  return <div className="acquisition-candidate-review">
-    <strong>{candidate.title}</strong>
-    <small>{candidate.venueName}</small>
-    <small>{candidate.eventDate.split("-").reverse().join("/")} · {candidate.startTime || "início não informado"} · {candidate.endTime || "término não informado"}</small>
-    <small>Editorial: {editorialDecisionLabels[result?.decision] || "Pendente"} · {editorialReasonLabels[result?.reason] || "análise em andamento"}{prior ? ` · Revisado em ${formatDateTime(prior.reviewedAt)}` : ""}</small>
-    {prior?.reason ? <small>Justificativa da revisão: {prior.reason}</small> : null}
-    <small>{blocked ? "Retirado · reimportação bloqueada" : published ? "Publicado na timeline" : candidate.withdrawnAt ? "Retirado da timeline" :
-      candidate.readiness?.readyForPublication ? "Validações do candidato concluídas." :
-        `Pendente: ${candidate.readiness?.reasons?.map((item) => candidateReadinessLabels[item] || item).join("; ") || "validação indisponível"}.`}</small>
-    {candidate.latestCuration?.reason ? <small>Motivo registrado em {formatDateTime(candidate.latestCuration.at)}: {candidate.latestCuration.reason}</small> : null}
-    {needsRecollection && !blocked ? <small>Garimpe a fonte novamente antes de republicar.</small> : null}
-    {candidate.evidences?.map((evidence) => <div className="acquisition-candidate-evidence" key={evidence.id}>
-      <small>{evidence.excerpt || "Sem trecho extraído."}</small>
-      <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">Fonte observada em {formatDateTime(evidence.observedAt)}</a>
-    </div>)}
-    {!published && !blocked ? <form className="acquisition-candidate-review-form" onSubmit={async (event) => { event.preventDefault(); await onReview(candidate.id, { decision, reason: reason.trim(), evidenceId: decision === "uncertain" ? null : evidenceId || null }); }}>
-      <label>Decisão editorial<select aria-label={`Decisão editorial de ${candidate.title}`} value={decision} onChange={(event) => setDecision(event.target.value)}><option value="uncertain">Manter pendente</option><option value="eligible">Dentro do recorte</option><option value="not_eligible">Fora do recorte</option></select></label>
-      {decision !== "uncertain" ? <label>Evidência consultada<select aria-label={`Evidência de ${candidate.title}`} value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)} required><option value="">Selecione</option>{candidate.evidences?.map((evidence) => <option key={evidence.id} value={evidence.id}>{new URL(evidence.sourceUrl).hostname} · {formatDateTime(evidence.observedAt)}</option>)}</select></label> : null}
-      <label>Justificativa<input aria-label={`Justificativa editorial de ${candidate.title}`} value={reason} onChange={(event) => setReason(event.target.value)} minLength={15} maxLength={500} placeholder="Explique a decisão com base na programação observada" required /></label>
-      <button type="submit" className="chip" disabled={saving || reason.trim().length < 15 || (decision !== "uncertain" && !evidenceId)}>Salvar revisão</button>
-    </form> : null}
-    {canPublish ? <button type="button" className="chip" disabled={saving} onClick={() => onCurate(candidate.id, "publish")}>Publicar no teste local</button> : null}
-    {published ? <Link to={`/events/${event.id}`}>Ver evento na timeline</Link> : null}
-    {event && !blocked ? <div className="acquisition-candidate-review-form">
-      <label>Motivo da retirada ou do bloqueio<input value={curationReason} onChange={(e) => setCurationReason(e.target.value)} minLength={10} maxLength={500} /></label>
-      {published ? <button type="button" className="chip" disabled={saving || curationReason.trim().length < 10} onClick={() => onCurate(candidate.id, "withdraw", curationReason.trim())}>Retirar da timeline</button> : null}
-      <button type="button" className="chip" disabled={saving || curationReason.trim().length < 10} onClick={() => {
-        if (window.confirm("Bloquear a reimportação deste evento?")) onCurate(candidate.id, "block", curationReason.trim());
-      }}>{published ? "Retirar e bloquear reimportação" : "Bloquear reimportação"}</button>
-    </div> : null}
-  </div>;
+  const approvalEvidence = candidate.evidences?.find(({ source, sourceId, sourceUrl }) =>
+    sourceId === candidate.normalizedPayload?.sourceId && sourceUrl === candidate.normalizedPayload?.sourceUrl &&
+    source?.eligibilityStatus === "eligible" && !source.blockedByAdmin);
+  const approvalIssue = !approvalEvidence ? "Fonte elegível não confirmada."
+    : result?.reason === "conflicting_genres" || result?.signals?.outOfScope?.length ? "Há conflito ou gênero fora do recorte."
+    : !result?.signals?.title?.length ? "Gênero sem confirmação no título ou na fonte."
+    : "";
+  const automaticallyApproved = result?.reason === "trusted_editorial_source";
+  const status = blocked ? "Reimportação bloqueada" : published ? "Publicado na timeline"
+    : automaticallyApproved ? "Aprovado pela fonte editorial" : prior?.decision === "eligible" ? "Aprovado na curadoria" : "";
+  const publicationIssue = candidate.readiness?.reasons?.find((code) => code !== "editorial_unconfirmed");
+  const detailsId = `garimpeiro-details-${candidate.id}`;
+  return <article className="garimpeiro-result-card">
+    <div className="garimpeiro-result-summary">
+      <div className="garimpeiro-result-copy">
+        <h4>{candidate.title}</h4>
+        <strong>{candidate.venueName}</strong>
+        {candidate.discoveredVenue ? <small className={candidate.discoveryVerified ? undefined : "garimpeiro-result-warning"}>
+          {candidate.discoveryVerified ? "Local verificado no Garimpeiro" : "Local descoberto · endereço a confirmar"}
+        </small> : null}
+        <small>
+          {candidate.eventDate.split("-").reverse().join("/")} · {candidate.startTime ? `Início às ${candidate.startTime}` : "Horário a confirmar"}
+          {candidate.endTime ? ` · Término às ${candidate.endTime}` : ""}
+        </small>
+        <small>{result?.genres?.length ? `${result.genres.join(", ")} · ` : ""}{result?.decision === "uncertain" || !result?.decision ? "Classificação pendente" : editorialDecisionLabels[result.decision]}</small>
+        {approvalIssue && !status ? <small className="garimpeiro-result-warning">{approvalIssue}</small> : null}
+        {publicationIssue && !published && !blocked && !approvalIssue
+          ? <small className="garimpeiro-result-warning">Publicação pendente por {candidateReadinessLabels[publicationIssue] || "validação adicional"}.</small> : null}
+      </div>
+      <div className="garimpeiro-result-actions">
+        {status ? <span className="garimpeiro-result-status">{status}</span> : (
+          <button type="button" className="chip garimpeiro-approve" disabled={saving || Boolean(approvalIssue)}
+            onClick={() => onReview(candidate.id, {
+              decision: "eligible", reason: "Aprovação editorial pelo card compacto.", evidenceId: approvalEvidence.id
+            })}>Aprovar esse card</button>
+        )}
+        <button type="button" className="chip garimpeiro-expand" aria-controls={detailsId} aria-expanded={expanded}
+          aria-label={`${expanded ? "Recolher" : "Expandir"} detalhes de ${candidate.title}`}
+          onClick={() => setExpanded(!expanded)}>{expanded ? "−" : "+"}</button>
+      </div>
+    </div>
+    <div id={detailsId} hidden={!expanded}>
+      <div className="acquisition-candidate-review garimpeiro-result-details">
+      {candidate.discoveredVenue && !candidate.discoveryVerified ? <DiscoveredVenueVerification leadId={candidate.leadId} /> : null}
+        <small>{candidate.endTime ? `Término às ${candidate.endTime}` : "Término não informado"}</small>
+        <small>Editorial: {editorialDecisionLabels[result?.decision] || "Pendente"} · {editorialReasonLabels[result?.reason] || "análise em andamento"}{prior ? ` · Revisado em ${formatDateTime(prior.reviewedAt)}` : ""}</small>
+        {prior?.reason ? <small>Justificativa da revisão: {prior.reason}</small> : null}
+      {!blocked && !published ? <small>{candidate.withdrawnAt ? "Retirado da timeline" :
+        candidate.readiness?.readyForPublication ? "Validações do candidato concluídas." :
+          `Pendente: ${candidate.readiness?.reasons?.map((item) => candidateReadinessLabels[item] || item).join("; ") || "validação indisponível"}.`}</small> : null}
+        {candidate.latestCuration?.reason ? <small>Motivo registrado em {formatDateTime(candidate.latestCuration.at)}: {candidate.latestCuration.reason}</small> : null}
+        {needsRecollection && !blocked ? <small>Garimpe a fonte novamente antes de republicar.</small> : null}
+        {candidate.evidences?.map((evidence) => <div className="acquisition-candidate-evidence" key={evidence.id}>
+          <small>{evidence.excerpt || "Sem trecho extraído."}</small>
+          <a href={evidence.sourceUrl} target="_blank" rel="noopener noreferrer">Fonte observada em {formatDateTime(evidence.observedAt)}</a>
+        </div>)}
+        {!published && !blocked ? <form className="acquisition-candidate-review-form" onSubmit={async (event) => { event.preventDefault(); await onReview(candidate.id, { decision, reason: reason.trim(), evidenceId: decision === "uncertain" ? null : evidenceId || null }); }}>
+          <label>Decisão editorial<select aria-label={`Decisão editorial de ${candidate.title}`} value={decision} onChange={(event) => setDecision(event.target.value)}><option value="uncertain">Manter pendente</option><option value="eligible">Dentro do recorte</option><option value="not_eligible">Fora do recorte</option></select></label>
+          {decision !== "uncertain" ? <label>Evidência consultada<select aria-label={`Evidência de ${candidate.title}`} value={evidenceId} onChange={(event) => setEvidenceId(event.target.value)} required><option value="">Selecione</option>{candidate.evidences?.map((evidence) => <option key={evidence.id} value={evidence.id}>{new URL(evidence.sourceUrl).hostname} · {formatDateTime(evidence.observedAt)}</option>)}</select></label> : null}
+          <label>Justificativa<input aria-label={`Justificativa editorial de ${candidate.title}`} value={reason} onChange={(event) => setReason(event.target.value)} minLength={15} maxLength={500} placeholder="Explique a decisão com base na programação observada" required /></label>
+          <button type="submit" className="chip" disabled={saving || reason.trim().length < 15 || (decision !== "uncertain" && !evidenceId)}>Salvar revisão</button>
+        </form> : null}
+        {canPublish ? <button type="button" className="chip" disabled={saving} onClick={() => onCurate(candidate.id, "publish")}>Publicar na timeline</button> : null}
+        {published ? <Link to={`/events/${event.id}`}>Ver evento na timeline</Link> : null}
+        {event && !blocked ? <div className="acquisition-candidate-review-form">
+          <label>Motivo da retirada ou do bloqueio<input value={curationReason} onChange={(e) => setCurationReason(e.target.value)} minLength={10} maxLength={500} /></label>
+          {published ? <button type="button" className="chip" disabled={saving || curationReason.trim().length < 10} onClick={() => onCurate(candidate.id, "withdraw", curationReason.trim())}>Retirar da timeline</button> : null}
+          <button type="button" className="chip" disabled={saving || curationReason.trim().length < 10} onClick={() => {
+            if (window.confirm("Bloquear a reimportação deste evento?")) onCurate(candidate.id, "block", curationReason.trim());
+          }}>{published ? "Retirar e bloquear reimportação" : "Bloquear reimportação"}</button>
+        </div> : null}
+      </div>
+    </div>
+  </article>;
 }
 
 function formatDateTime(value) {
@@ -245,12 +316,23 @@ function VenueSources({ lead, onToast }) {
 export default function GarimpeiroAdminPanel({ onToast }) {
   const [sourceLeadId, setSourceLeadId] = useState("");
   const [filters, setFilters] = useState({ leadId: "", view: "all", offset: 0 });
-  const { data: portfolio, isError: leadsError } = useAcquisitionLeadsQuery();
+  const { data: portfolio, isError: leadsError } = useAcquisitionLeadsQuery({ includeDiscovered: true });
   const leads = portfolio?.items ?? [];
   const sourceLead = leads.find(({ id }) => id === sourceLeadId);
   const queue = useAcquisitionEventCandidatesQuery(filters.leadId, { ...filters, global: true });
   const reviewCandidate = useReviewAcquisitionEventCandidateMutation();
   const curateCandidate = useCurateAcquisitionEventCandidateMutation();
+  const queryClient = useQueryClient();
+  const today = saoPauloDateKey(Date.now());
+  const publicationPeriod = { fromDate: filters.fromDate || today, toDate: filters.toDate || addCalendarDays(today, 6) };
+  const publishPeriod = useMutation({
+    mutationFn: async (period) => (await api.post("/acquisition/event-candidates/publish-period", period, { timeout: 180_000 })).data,
+    onSettled: () => Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] }),
+      queryClient.invalidateQueries({ queryKey: ["events"] }),
+      queryClient.invalidateQueries({ queryKey: ["venues"] })
+    ])
+  });
 
   async function handleCandidateReview(id, payload) {
     try {
@@ -264,7 +346,7 @@ export default function GarimpeiroAdminPanel({ onToast }) {
   async function handleCandidateCuration(id, action, reason) {
     try {
       await curateCandidate.mutateAsync({ id, action, reason });
-      const messages = { publish: "Evento publicado na timeline local.", withdraw: "Evento retirado da timeline.", block: "Evento retirado e reimportação bloqueada." };
+      const messages = { publish: "Evento publicado na timeline.", withdraw: "Evento retirado da timeline.", block: "Evento retirado e reimportação bloqueada." };
       onToast?.(messages[action]);
     } catch (error) {
       const data = error?.response?.data;
@@ -290,6 +372,23 @@ export default function GarimpeiroAdminPanel({ onToast }) {
 
     <section className="clean-card garimpeiro-card">
       <h3>Eventos encontrados</h3>
+      {queue.data?.publicationEnabled ? <div>
+        <button className="chip" type="button" disabled={publishPeriod.isPending || curateCandidate.isPending}
+          onClick={() => publishPeriod.mutate(publicationPeriod)}>
+          {publishPeriod.isPending ? "Publicando…" : "Publicar elegíveis na timeline"}
+        </button>
+        <p className="meta-line">{formatCaptureRange(publicationPeriod)} · todas as casas no período</p>
+        {publishPeriod.isError ? <p role="alert">{publishPeriod.error.response?.data?.message || "Não foi possível concluir a publicação em lote."}</p> : null}
+        {publishPeriod.data ? <div role="status">
+          <p>{publishPeriod.data.published.length} publicados · {publishPeriod.data.pending.length} com pendências</p>
+          {publishPeriod.data.pending.length ? <details>
+            <summary>Ver pendências da publicação</summary>
+            <ul>{publishPeriod.data.pending.map(({ id, title, venueName, reasons }) => <li key={id}>
+              {title} · {venueName} · {reasons.map((code) => curationMessages[code] || candidateReadinessLabels[code] || code).join(", ")}
+            </li>)}</ul>
+          </details> : null}
+        </div> : null}
+      </div> : null}
       <div className="acquisition-capture-controls">
         <label>Casa<select value={filters.leadId} onChange={(event) => filterQueue({ leadId: event.target.value })}>
           <option value="">Todas as casas</option>{venueOptions}
@@ -305,7 +404,7 @@ export default function GarimpeiroAdminPanel({ onToast }) {
       {queue.isLoading ? <p className="meta-line">Carregando candidatos…</p> : null}
       {queue.isError ? <p role="alert">Não foi possível carregar os candidatos. <button className="chip" type="button" onClick={() => queue.refetch()}>Tentar novamente</button></p> : null}
       {queue.isSuccess && !queue.data.items.length ? <p className="meta-line">Nenhum candidato neste filtro.</p> : null}
-      {queue.data?.items.length ? <ul className="acquisition-source-list">
+      {queue.data?.items.length ? <ul className="garimpeiro-result-list">
         {queue.data.items.map((candidate) => <li key={`${candidate.id}-${candidate.updatedAt}`}>
           <CandidateEditorialReview candidate={candidate} onReview={handleCandidateReview} onCurate={handleCandidateCuration}
             saving={reviewCandidate.isPending || curateCandidate.isPending} />
@@ -327,6 +426,7 @@ export default function GarimpeiroAdminPanel({ onToast }) {
       {leadsError ? <p role="alert">Não foi possível carregar as casas de Aquisição.</p> : null}
       {sourceLead ? <VenueSources key={sourceLead.id} lead={sourceLead} onToast={onToast} /> : null}
     </section>
+    <GarimpeiroGlobalSources />
     <AcquisitionDefaultPosters />
   </section>;
 }

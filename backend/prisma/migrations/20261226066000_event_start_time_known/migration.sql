@@ -1,0 +1,1 @@
+ALTER TABLE "Event" ADD COLUMN "startTimeKnown" BOOLEAN NOT NULL DEFAULT true;

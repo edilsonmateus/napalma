@@ -1,14 +1,33 @@
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { CandidateIngestionRejectedError, eventCandidateBatchSchema, persistCandidateBatch, sourceMatchesEvidence } from "../services/eventCandidateIngestion.service.js";
-import { assessCandidateReadiness } from "../services/acquisitionCandidateReadiness.service.js";
+import { assessCandidateReadiness, hasCandidateStartPassed } from "../services/acquisitionCandidateReadiness.service.js";
 import { occurrenceOnDate } from "../services/acquisitionCandidateMatching.service.js";
-import { classifyAcquisitionEvent, editorialPayloadDigest, editorialProcessingStatus, editorialWithCurrentReview } from "../services/acquisitionEditorial.service.js";
+import { classifyAcquisitionEvent, editorialPayloadDigest, editorialProcessingStatus, editorialWithCurrentReview, trustedEditorialSourceKeys } from "../services/acquisitionEditorial.service.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { acquisitionLeadIdentityConflicts } from "../services/acquisitionVenueIdentity.service.js";
 import { acquisitionPublicationEnabled, publishAcquisitionCandidate, withdrawAcquisitionCandidate } from "../services/acquisitionPublication.service.js";
 import { acquisitionCurationView } from "../services/acquisitionCurationView.service.js";
 import { acquisitionDateSchema, isAcquisitionWeekend } from "../services/acquisitionCapturePeriod.service.js";
+import { verifyDiscoveredVenue } from "../services/garimpeiroVenueDiscovery.service.js";
+import { normalizePublicSourceUrl } from "../services/acquisitionSources.service.js";
+
+const discoveryVerificationSchema = z.object({
+  address: z.string().trim().min(5).max(240),
+  neighborhood: z.string().trim().min(2).max(100),
+  region: z.string().trim().min(2).max(100),
+  evidenceUrl: z.string().max(2048).refine((url) => Boolean(normalizePublicSourceUrl(url)), "Informe uma URL pública HTTPS.")
+}).strict();
+
+export async function verifyGarimpeiroVenue(req, res, next) {
+  try {
+    const input = discoveryVerificationSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: "Informe endereço, bairro, região e a URL pública usada na conferência." });
+    const id = z.string().uuid().parse(req.params.id);
+    const { status, ...result } = await verifyDiscoveredVenue(prisma, id, input.data, req.user.id);
+    res.status(status).json(result);
+  } catch (error) { next(error); }
+}
 
 const listSchema = z.object({
   leadId: z.string().uuid().optional(),
@@ -49,7 +68,7 @@ export async function searchAcquisitionExistingEvents(req, res, next) {
       lead.convertedVenueId ? prisma.event.findMany({ where: { venueId: lead.convertedVenueId, OR: [
         { isRecurring: false, startDate: { gte: new Date(new Date(`${date}T00:00:00Z`).getTime() - 86_400_000), lt: new Date(new Date(`${date}T00:00:00Z`).getTime() + 172_800_000) } },
         { isRecurring: true, startDate: { lt: new Date(new Date(`${date}T00:00:00Z`).getTime() + 172_800_000) }, OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gte: new Date(new Date(`${date}T00:00:00Z`).getTime() - 86_400_000) } }] }
-      ] }, select: { id: true, title: true, startDate: true, endDate: true, status: true, isDemo: true, isRecurring: true, recurrenceDays: true, recurrenceStartTime: true, recurrenceUntil: true, recurrenceExceptions: true }, take: 200 }) : []
+      ] }, select: { id: true, title: true, startDate: true, startTimeKnown: true, endDate: true, status: true, isDemo: true, isRecurring: true, recurrenceDays: true, recurrenceStartTime: true, recurrenceUntil: true, recurrenceExceptions: true }, take: 200 }) : []
     ]);
     res.json({ candidates, candidatesTruncated: candidates.length === 100, eventsTruncated: events.length === 200, events: events.flatMap((event) => {
       const occurrence = occurrenceOnDate(event, date);
@@ -68,45 +87,67 @@ export async function listAcquisitionEventCandidates(req, res, next) {
       ...(view === "automated" ? { publishedEvent: { isNot: null } } :
         view === "all" ? {} : { publishedEvent: { is: null } })
     };
-    const identityLeads = await prisma.acquisitionLead.findMany({ select: { id: true, city: true, address: true, addressNumber: true, websiteUrl: true } });
+    const [identityLeads, activeGlobalSources, trustedSources] = await Promise.all([
+      prisma.acquisitionLead.findMany({ select: { id: true, city: true, address: true, addressNumber: true, websiteUrl: true } }),
+      prisma.garimpeiroGlobalSource.findMany({ where: { enabled: true }, select: { key: true } }),
+      prisma.acquisitionEventSource.findMany({
+        where: { OR: trustedEditorialSourceKeys.map((key) => ({ metadata: { path: ["globalSourceKey"], equals: key } })) },
+        select: { id: true, metadata: true }
+      })
+    ]);
+    const activeGlobalKeys = new Set(activeGlobalSources.map(({ key }) => key));
+    const trustedById = new Map(trustedSources.map(({ id, metadata }) => [id, metadata.globalSourceKey]));
+    const priorityWhere = { evidences: { some: { sourceId: { in: [...trustedById.keys()] } } } };
     const now = new Date();
     const publicationEnabled = acquisitionPublicationEnabled();
     const include = {
         publishedEvent: { select: { id: true, status: true } },
         lead: { select: {
           id: true, venueName: true, city: true, address: true, addressNumber: true, neighborhood: true,
-          websiteUrl: true, convertedVenueId: true,
+          websiteUrl: true, convertedVenueId: true, discoveryKey: true, discoveryVerifiedAt: true,
           identityVerifications: { orderBy: { verifiedAt: "desc" }, take: 3, include: { source: true } },
-          convertedVenue: { select: { name: true, address: true, city: true, managerUserId: true, _count: { select: { managerAccesses: true } } } }
+        convertedVenue: { select: { name: true, address: true, city: true, managerUserId: true, _count: { select: { managerAccesses: true } } } }
         } },
-        evidences: { select: { id: true, sourceId: true, sourceUrl: true, observedAt: true, confidence: true, excerpt: true, source: { select: { type: true, eligibilityStatus: true, blockedByAdmin: true } } } }
+        evidences: { select: { id: true, sourceId: true, sourceUrl: true, observedAt: true, confidence: true, excerpt: true, source: { select: { type: true, eligibilityStatus: true, blockedByAdmin: true, metadata: true } } } }
     };
     const classify = view === "new" || view === "exceptions";
-    const filterBeforePagination = classify || weekendOnly;
     const collected = [];
-    let scanned = filterBeforePagination ? 0 : offset;
-    let matched = scanned;
-    const batchSize = filterBeforePagination ? 100 : limit + 1;
-    while (collected.length <= limit) {
+    let matched = 0;
+    const batchSize = 100;
+    for (const orderGroup of trustedById.size ? [priorityWhere, { NOT: priorityWhere }] : [{}]) {
+      let scanned = 0;
+      while (collected.length <= limit) {
       const batch = await prisma.acquisitionEventCandidate.findMany({
-        where, include, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: scanned, take: batchSize
+        where: { AND: [where, orderGroup] }, include, orderBy: [{ createdAt: "desc" }, { id: "asc" }], skip: scanned, take: batchSize
       });
       scanned += batch.length;
       for (const { lead, ...item } of batch) {
         if (weekendOnly && !isAcquisitionWeekend(item.eventDate)) continue;
-        const readiness = assessCandidateReadiness(item, lead, acquisitionLeadIdentityConflicts(lead, identityLeads), now);
-        const curationView = acquisitionCurationView(item, readiness);
+        const evidences = item.evidences.map(({ source: { metadata, ...source }, ...evidence }) => ({
+          ...evidence,
+          source: { ...source, blockedByAdmin: source.blockedByAdmin || Boolean(metadata?.globalSourceKey && !activeGlobalKeys.has(metadata.globalSourceKey)) }
+        }));
+        const trustedKey = trustedById.get(item.normalizedPayload?.sourceId);
+        const editorialResult = trustedKey
+          ? editorialWithCurrentReview(item.normalizedPayload, item.editorialResult, trustedKey)
+          : item.editorialResult;
+        const current = { ...item, evidences, editorialResult };
+        const readiness = assessCandidateReadiness(current, lead, acquisitionLeadIdentityConflicts(lead, identityLeads), now);
+        const curationView = acquisitionCurationView(current, readiness);
         if (classify && curationView !== view) continue;
         if (matched++ < offset) continue;
-        collected.push({ ...item, venueName: lead.venueName, publicationEnabled, readiness, curationView });
+        collected.push({ ...current, venueName: lead.venueName, discoveredVenue: Boolean(lead.discoveryKey),
+          discoveryVerified: Boolean(lead.discoveryVerifiedAt), publicationEnabled, readiness, curationView });
         if (collected.length > limit) break;
       }
       if (batch.length < batchSize) break;
+      }
+      if (collected.length > limit) break;
     }
     const items = collected.slice(0, limit);
     const eventIds = items.flatMap((item) => item.publishedEvent ? [item.publishedEvent.id] : []);
     const history = eventIds.length ? await prisma.auditLog.findMany({
-      where: { subjectType: "event", subjectId: { in: eventIds }, action: { in: ["acquisition.event_published_locally", "acquisition.event_withdrawn", "acquisition.event_withdrawn_and_blocked"] } },
+      where: { subjectType: "event", subjectId: { in: eventIds }, action: { in: ["acquisition.event_published", "acquisition.event_published_locally", "acquisition.event_withdrawn", "acquisition.event_withdrawn_and_blocked"] } },
       select: { subjectId: true, action: true, createdAt: true, metadata: true },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       distinct: ["subjectId"]
@@ -116,7 +157,7 @@ export async function listAcquisitionEventCandidates(req, res, next) {
       at: entry.createdAt,
       reason: typeof entry.metadata?.reason === "string" ? entry.metadata.reason : null
     }]));
-    res.json({ items: items.map((item) => ({
+    res.json({ publicationEnabled, items: items.map((item) => ({
       ...item,
       latestCuration: historyByEvent.get(item.publishedEvent?.id) || null
     })), nextOffset: collected.length > limit ? offset + limit : null });
@@ -124,6 +165,39 @@ export async function listAcquisitionEventCandidates(req, res, next) {
 }
 
 const withdrawalSchema = z.object({ reason: z.string().trim().min(10).max(500), blockReimport: z.boolean() }).strict();
+
+export async function publishAcquisitionPeriod(req, res, next) {
+  try {
+    if (!acquisitionPublicationEnabled()) return res.status(409).json({ message: "Publicação do Garimpeiro indisponível neste ambiente." });
+    const period = z.object({ fromDate: acquisitionDateSchema, toDate: acquisitionDateSchema }).strict().refine(({ fromDate, toDate }) =>
+      toDate >= fromDate && Date.parse(toDate) - Date.parse(fromDate) < 90 * 86_400_000);
+    const { fromDate, toDate } = period.parse(req.body);
+    const candidates = await prisma.acquisitionEventCandidate.findMany({
+      where: { eventDate: { gte: fromDate, lte: toDate }, reimportBlockedAt: null,
+        OR: [{ publishedEvent: { is: null } }, { publishedEvent: { is: { status: { not: "confirmed" } } } }] },
+      select: { id: true, title: true, startTime: true, eventDate: true, lead: { select: { venueName: true } } },
+      orderBy: [{ eventDate: "asc" }, { id: "asc" }]
+    });
+    const published = [];
+    const pending = [];
+    for (const { id, title, startTime, eventDate, lead } of candidates) {
+      const details = { id, title, venueName: lead.venueName };
+      if (hasCandidateStartPassed(eventDate, startTime)) {
+        pending.push({ ...details, reasons: [startTime ? "event_start_passed" : "event_date_passed"] });
+        continue;
+      }
+      try {
+        const result = await publishAcquisitionCandidate(prisma, id, req.user.id);
+        if (result.status === 200) published.push({ ...details, eventId: result.eventId });
+        else pending.push({ ...details, reasons: result.reasons });
+      } catch (error) {
+        console.error("Falha ao publicar candidato do Garimpeiro:", error?.code || error?.name);
+        pending.push({ ...details, reasons: ["publication_error"] });
+      }
+    }
+    res.json({ published, pending });
+  } catch (error) { next(error); }
+}
 
 export async function publishAcquisitionEventCandidate(req, res, next) {
   try {
@@ -187,19 +261,26 @@ export async function reviewAcquisitionEventCandidate(req, res, next) {
       });
       if (!candidate) return { status: 404, message: "Candidato não encontrado." };
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${candidate.leadId}), hashtext(${candidate.eventDate}))::text AS acquired`;
-      const current = await tx.acquisitionEventCandidate.findUniqueOrThrow({ where: { id }, include: { publishedEvent: { select: { status: true } }, evidences: { include: { source: { select: { leadId: true, type: true, url: true, eligibilityStatus: true, eligibilityNote: true, reviewedAt: true, blockedByAdmin: true } } } } } });
+      const current = await tx.acquisitionEventCandidate.findUniqueOrThrow({ where: { id }, include: { publishedEvent: { select: { status: true } }, evidences: { include: { source: { select: { leadId: true, type: true, url: true, eligibilityStatus: true, eligibilityNote: true, reviewedAt: true, blockedByAdmin: true, metadata: true } } } } } });
       if (current.publishedEvent?.status === "confirmed" || current.reimportBlockedAt) {
         return { status: 409, message: "Este evento está publicado ou bloqueado. Confira as ações de curadoria." };
       }
       const evidence = current.evidences.find((item) => item.id === input.evidenceId);
       if (input.decision !== "uncertain" && !evidence) return { status: 422, message: "Selecione uma evidência registrada para a decisão." };
       if (input.decision === "eligible" && !sourceMatchesEvidence(evidence.source, { leadId: current.leadId, sourceType: evidence.source.type, sourceUrl: evidence.sourceUrl })) return { status: 409, message: "A fonte da evidência não está elegível ou a URL diverge da fonte revisada." };
+      const globalKey = evidence?.source.metadata?.globalSourceKey;
+      if (input.decision === "eligible" && globalKey) {
+        const approval = await tx.garimpeiroGlobalSource.findUnique({ where: { key: globalKey } });
+        if (!approval?.enabled) return { status: 409, message: "Ative a fonte geral antes de aprovar este candidato." };
+      }
       const classified = classifyAcquisitionEvent(current.normalizedPayload);
       if (input.decision === "eligible" && (!classified.signals.title.length || classified.signals.outOfScope.length || classified.reason === "conflicting_genres" || classified.decision === "not_eligible")) {
         return { status: 422, message: "O título/gênero do evento não confirma o recorte editorial ou há conflito. Mantenha em revisão." };
       }
-      const manualReview = input.decision === "uncertain" ? null : {
-        decision: input.decision, reason: input.reason, evidenceId: evidence.id,
+      const manualReview = input.decision === "uncertain" && !trustedEditorialSourceKeys.includes(current.evidences.find(
+        (item) => item.sourceId === current.normalizedPayload?.sourceId
+      )?.source.metadata?.globalSourceKey) ? null : {
+        decision: input.decision, reason: input.reason, evidenceId: evidence?.id ?? null,
         reviewerId: req.user.id, reviewedAt: new Date().toISOString(), payloadDigest: editorialPayloadDigest(current.normalizedPayload)
       };
       const editorialResult = manualReview

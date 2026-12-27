@@ -24,8 +24,11 @@ function loadRadarPrefs() {
   }
 }
 
-function formatDate(value) {
+function formatDate(value, hasStartTime) {
   const date = new Date(value);
+  if (!hasStartTime) {
+    return `${date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" })} · Horário a confirmar`;
+  }
   const day = date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
   const weekday = date
     .toLocaleDateString("pt-BR", { weekday: "short" })
@@ -86,6 +89,7 @@ export default function RadarPage() {
   }
 
   function canConfirmAttendance(event) {
+    if (event.startTimeKnown === false) return false;
     if (historyEventIds.has(event.id)) return false;
     const now = Date.now();
     const startAt = new Date(event.startsAt).getTime();
@@ -95,6 +99,7 @@ export default function RadarPage() {
   }
 
   function canResolveAttendance(event) {
+    if (event.startTimeKnown === false) return false;
     const now = Date.now();
     const startAt = new Date(event.startsAt).getTime();
     const endAtBase = event.endsAt ? new Date(event.endsAt).getTime() : startAt;
@@ -213,7 +218,7 @@ export default function RadarPage() {
                 <small>{event.venue} - {event.region}</small>
                 {event.origin === "automated" ? <small>Programação encontrada em fonte pública</small> : null}
                 {event.priceSecondaryLabel ? <small>{event.priceSecondaryLabel}</small> : null}
-                <small className="radar-date">{formatDate(event.startsAt)}</small>
+                <small className="radar-date">{formatDate(event.startsAt, event.startTimeKnown !== false)}</small>
                 {remindersByEventId.get(event.id)?.status === "PENDING" ? <small className="radar-reminder-label">Lembrete programado para 3h antes</small> : null}
                 {getAudienceBadges(event).length > 0 ? (
                   <div className="event-audience-row">

@@ -1636,6 +1636,7 @@ model Event {
   type                 EventType
   tags                 String[]
   startDate            DateTime
+  startTimeKnown       Boolean     @default(true)
   endDate              DateTime?
   isRecurring          Boolean    @default(false)
   recurrenceDays       String[]   @default([])
@@ -1989,6 +1990,8 @@ model ClaimRequest {
 }
 
 model AcquisitionLead {
+  discoveryKey       String? @unique
+  discoveryVerifiedAt DateTime?
   id                 String                     @id @default(uuid())
   venueName          String
   city               String                     @default("São Paulo")
@@ -2146,6 +2149,13 @@ model AcquisitionCandidateEvidence {
   @@unique([candidateId, sourceId, sourceUrlKey])
   @@unique([sourceId, externalEventId])
   @@index([sourceId, observedAt])
+}
+
+model GarimpeiroGlobalSource {
+  key          String   @id
+  enabled     Boolean  @default(false)
+  approvalNote String
+  reviewedAt  DateTime @default(now())
 }
 
 model AcquisitionCaptureBatch {

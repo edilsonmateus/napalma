@@ -35,7 +35,7 @@ function formatDate(value) {
 }
 
 function formatDayMonth(value) {
-  return new Date(value).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return new Date(value).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
 }
 
 function formatHour(value) {
@@ -133,7 +133,9 @@ export default function EventDetailPage() {
   const googleMapsUrl = buildGoogleMapsLink(event);
   const wazeUrl = buildWazeLink(event);
   const uberUrl = buildUberLink(event);
-  const baseShareText = `Vai ter ${event.title}. Onde? ${event.venue}, dia ${formatDayMonth(event.startsAt)} às ${formatHour(event.startsAt)} (${normalizePriceForShare(event.priceLabel)}). Bora? Olha no app que tem todos os sambas em um lugar só:`;
+  const hasStartTime = event.startTimeKnown !== false;
+  const shareDate = `${formatDayMonth(event.startsAt)}${hasStartTime ? ` às ${formatHour(event.startsAt)}` : " (horário a confirmar)"}`;
+  const baseShareText = `Vai ter ${event.title}. Onde? ${event.venue}, dia ${shareDate} (${normalizePriceForShare(event.priceLabel)}). Bora? Olha no app que tem todos os sambas em um lugar só:`;
   const shareText = shareNote?.trim()
     ? `${shareNote.trim()} ${baseShareText}`
     : baseShareText;
@@ -306,8 +308,10 @@ export default function EventDetailPage() {
 
         <div className="decision-meta">
           <div className="meta-line event-address-line"><MapPin size={14} /> {locationLabel}</div>
-          <div className="meta-line"><CalendarClock size={14} /> {formatDate(event.startsAt)}</div>
-          {!event.endsAt ? <div className="meta-line">Término não informado pela fonte.</div> : null}
+          <div className="meta-line"><CalendarClock size={14} /> {hasStartTime
+            ? formatDate(event.startsAt)
+            : `${formatDayMonth(event.startsAt)} · Horário a confirmar`}</div>
+          {hasStartTime && !event.endsAt ? <div className="meta-line">Término não informado pela fonte.</div> : null}
           {getAudienceBadges(event).length > 0 ? (
             <div className="event-audience-row">
               {getAudienceBadges(event).map((badge) => (
@@ -337,7 +341,7 @@ export default function EventDetailPage() {
               <span className="event-inline-action-label">Como chegar</span>
             </button>
           </div>
-          {user && remindersEnabled && marked ? (
+          {user && remindersEnabled && marked && hasStartTime ? (
             <div className="radar-reminder-inline" role="status">
               {reminder?.status === "PENDING" ? <span>Lembrete programado para 3h antes.</span> : null}
               {reminder?.status === "SENT" ? <span>Lembrete enviado para este evento.</span> : null}

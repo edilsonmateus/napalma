@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { normalizePublicSourceUrl } from "./acquisitionSources.service.js";
-import { classifyAcquisitionEvent, editorialProcessingStatus, editorialWithCurrentReview } from "./acquisitionEditorial.service.js";
+import { editorialProcessingStatus, editorialWithCurrentReview } from "./acquisitionEditorial.service.js";
 import { assessCandidateMatches, materialSourceConflicts, shouldReplaceCanonical } from "./acquisitionCandidateMatching.service.js";
 
 const urlSchema = z.string().max(2048).refine((value) => Boolean(normalizePublicSourceUrl(value)), "Informe uma URL pública HTTPS válida.");
@@ -83,13 +83,17 @@ export function findEventsOnCandidateDate(tx, venueId, date, candidateId) {
         { isRecurring: true, startDate: { lt: new Date(day + 172_800_000) }, OR: [{ recurrenceUntil: null }, { recurrenceUntil: { gte: new Date(day - 86_400_000) } }] }
       ] }
     ] },
-    select: { id: true, title: true, startDate: true, isRecurring: true, recurrenceDays: true, recurrenceStartTime: true, recurrenceUntil: true, recurrenceExceptions: true }
+    select: { id: true, title: true, startDate: true, startTimeKnown: true, isRecurring: true, recurrenceDays: true, recurrenceStartTime: true, recurrenceUntil: true, recurrenceExceptions: true }
   });
 }
 
 export async function persistEventCandidate(tx, item, source) {
   const currentSource = await tx.acquisitionEventSource.findUniqueOrThrow({ where: { id: source.id } });
   if (!sourceMatchesEvidence(currentSource, item)) throw new CandidateIngestionRejectedError("Fonte bloqueada, sem revisão válida ou divergente da evidência.");
+  if (currentSource.metadata?.globalSourceKey) {
+    const approval = await tx.garimpeiroGlobalSource.findUnique({ where: { key: currentSource.metadata.globalSourceKey } });
+    if (!approval?.enabled) throw new CandidateIngestionRejectedError("Fonte geral desativada.");
+  }
   const lead = await tx.acquisitionLead.findUniqueOrThrow({
     where: { id: item.leadId },
     select: { convertedVenueId: true, convertedVenue: { select: { managerUserId: true, _count: { select: { managerAccesses: true } } } } }
@@ -98,7 +102,8 @@ export async function persistEventCandidate(tx, item, source) {
   if (item.venueId && item.venueId !== lead.convertedVenueId) throw new CandidateIngestionRejectedError("Perfil vinculado divergente da oportunidade.");
   const sourceUrl = normalizePublicSourceUrl(item.sourceUrl);
   const fingerprint = candidateFingerprint(item);
-  const editorialResult = classifyAcquisitionEvent(item);
+  const trustedSourceKey = currentSource.metadata?.globalSourceKey;
+  const editorialResult = editorialWithCurrentReview(item, null, trustedSourceKey);
   const processingStatus = editorialProcessingStatus(editorialResult);
   const existingEvidence = item.externalEventId ? await tx.acquisitionCandidateEvidence.findUnique({
     where: { sourceId_externalEventId: { sourceId: source.id, externalEventId: item.externalEventId } },
@@ -144,13 +149,18 @@ export async function persistEventCandidate(tx, item, source) {
     dedupeResult.conflicts = candidate.dedupeResult.conflicts || [];
   }
   const replaceCanonical = shouldReplaceCanonical(candidate.normalizedPayload, item);
-  const nextEditorialResult = replaceCanonical ? editorialWithCurrentReview(item, candidate.editorialResult) : candidate.editorialResult;
+  const sameSource = candidate.normalizedPayload?.sourceId === item.sourceId;
+  const refreshEditorial = replaceCanonical || sameSource;
+  const nextEditorialResult = refreshEditorial
+    ? editorialWithCurrentReview(replaceCanonical ? item : candidate.normalizedPayload, candidate.editorialResult, trustedSourceKey)
+    : candidate.editorialResult;
   const nextStatus = editorialProcessingStatus(nextEditorialResult, dedupeResult);
   candidate = await tx.acquisitionEventCandidate.update({
     where: { id: candidate.id },
     data: {
       dedupeResult,
       ...(replaceCanonical ? { title: item.title, eventDate: item.date, startTime: item.startTime, endTime: item.endTime, normalizedPayload: item, editorialResult: nextEditorialResult, processingStatus: nextStatus } :
+        refreshEditorial ? { editorialResult: nextEditorialResult, processingStatus: nextStatus } :
         dedupeResult.decision === "needs_review" && candidate.processingStatus !== "not_eligible" ? { processingStatus: "needs_review" } : {})
     }
   });

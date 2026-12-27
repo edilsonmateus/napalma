@@ -73,11 +73,11 @@ export default function AcquisitionCaptureForm({ onCheckedRange }) {
       {capture.isError ? <p role="alert">{capture.error.response?.data?.message || "Não foi possível executar o garimpo."}</p> : null}
       {batch.isError ? <p role="alert">Não foi possível atualizar a rodada. <button className="chip" type="button" onClick={() => batch.refetch()}>Tentar novamente</button></p> : null}
       {result ? <div role="status">
-        <p><strong>{labels[result.status]}</strong> · {formatCaptureRange(result)} · {result.processed}/{result.total} casas processadas</p>
-        <progress aria-label="Casas processadas na rodada" value={result.processed} max={result.total || 1} />
-        {!result.total ? <p className="meta-line">Nenhuma casa sem gestão oficial tem uma agenda compatível cadastrada.</p> : null}
+        <p><strong>{labels[result.status]}</strong> · {formatCaptureRange(result)} · {result.processed}/{result.total} consultas processadas</p>
+        <progress aria-label="Consultas processadas na rodada" value={result.processed} max={result.total || 1} />
+        {!result.total ? <p className="meta-line">Nenhuma agenda compatível ou fonte geral ativa nesta rodada.</p> : null}
         {result.status === "interrupted" ? <p className="meta-line">Os resultados já processados foram preservados. Inicie uma nova rodada quando a fonte estiver disponível.</p> : null}
-        {result.results.map((home) => <div key={home.leadId}>
+        {result.results.map((home) => <div key={home.leadId || home.sourceKey}>
           <strong>{home.venueName}</strong> · {home.candidatesSaved} candidatos processados
           {home.reimportsBlocked ? ` · ${home.reimportsBlocked} reimportações bloqueadas` : ""}
           <ul className="acquisition-capture-coverage">
@@ -89,6 +89,15 @@ export default function AcquisitionCaptureForm({ onCheckedRange }) {
               {entry.lastListedDate ? ` · Último anúncio no período em ${formatDate(entry.lastListedDate)}` : ""}
             </li>)}
           </ul>
+          {home.linkedToClaimed ? <p className="meta-line">{home.linkedToClaimed} eventos de casas com gestão oficial</p> : null}
+          {home.failures?.length ? <ul>{home.failures.map((failure, index) => <li key={index}>{failure.venueName} · {failure.message}</li>)}</ul> : null}
+          {home.unmatchedCount ? <details>
+            <summary>{home.unmatchedCount} eventos sem vínculo seguro</summary>
+            <ul>{home.unmatched.map((item) => <li key={item.detailUrl}>
+              <a href={item.detailUrl} target="_blank" rel="noreferrer">{item.title}</a> · {item.venue} · {formatDate(item.date)}
+            </li>)}</ul>
+            {home.unmatchedCount > home.unmatched.length ? <p className="meta-line">Exibindo {home.unmatched.length} exemplos.</p> : null}
+          </details> : null}
         </div>)}
       </div> : null}
     </div>

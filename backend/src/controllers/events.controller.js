@@ -196,6 +196,7 @@ function mapEventPayload(event) {
     venueOpenDays: event.venue.openDays ?? [],
     type: event.type,
     startsAt: event.startDate,
+    startTimeKnown: event.startTimeKnown,
     endsAt: event.endDate,
     isRecurring: Boolean(event.isRecurring),
     recurrenceDays: event.recurrenceDays ?? [],
@@ -221,7 +222,7 @@ function expandEventPayloadForExplore(event, now = new Date()) {
   if (!base.isRecurring) {
     return [{
       ...base,
-      isLiveNow: Boolean(base.endsAt) && new Date(base.startsAt) <= now && new Date(base.endsAt) >= now
+      isLiveNow: base.startTimeKnown !== false && Boolean(base.endsAt) && new Date(base.startsAt) <= now && new Date(base.endsAt) >= now
     }];
   }
 
@@ -252,6 +253,7 @@ function mapEventDetailPayload(event) {
     type: event.type,
     tags: event.tags ?? [],
     startDate: event.startDate,
+    startTimeKnown: event.startTimeKnown,
     endDate: event.endDate,
     ticketType: event.ticketType,
     ticketUrl: event.ticketUrl ?? "",
@@ -360,7 +362,9 @@ export async function listEvents(req, res, next) {
     const now = new Date();
     const payload = items
       .flatMap((event) => expandEventPayloadForExplore(event, now))
-      .filter((item) => (item.endsAt ? new Date(item.endsAt) : new Date(item.startsAt)).getTime() >= now.getTime())
+      .filter((item) => item.startTimeKnown === false
+        ? saoPauloDateKey(item.startsAt) >= saoPauloDateKey(now)
+        : new Date(item.endsAt || item.startsAt) >= now)
       .sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
 
     res.json({ items: payload });
@@ -400,6 +404,7 @@ export async function getOperationsAgendaExport(req, res, next) {
       .map((item) => ({
         id: item.id,
         startsAt: item.startsAt,
+        startTimeKnown: item.startTimeKnown,
         venue: item.venue,
         artist: item.artist || item.title,
         title: item.title,

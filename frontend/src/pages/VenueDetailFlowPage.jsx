@@ -191,8 +191,9 @@ export default function VenueDetailFlowPage() {
 
       <div className="venue-list">
         {sortedEvents.flatMap((event, idx) => {
-          const status = getLiveStatus(event.startsAt, event.endsAt);
-          const isFuture = new Date(event.startsAt).getTime() > Date.now();
+          const hasStartTime = event.startTimeKnown !== false;
+          const status = hasStartTime ? getLiveStatus(event.startsAt, event.endsAt) : { label: "Horário a confirmar", tone: "neutral" };
+          const canSaveToRadar = !hasStartTime || new Date(event.startsAt).getTime() > Date.now();
           const inRadar = radarEvents.some((row) => row.id === event.id);
           const eventCard = (
             <Link key={event.id} className="venue-card venue-event-item" to={`/events/${event.id}`}>
@@ -205,11 +206,12 @@ export default function VenueDetailFlowPage() {
                     <span>{event.title}</span>
                     {event.artistVerified ? <VerifiedBadge className="artist-verified-dot" title="Artista verificado" /> : null}
                   </h3>
-                  <small className="meta-line"><CalendarClock size={14} /> {formatDate(event.startsAt)}</small>
+                  <small className="meta-line"><CalendarClock size={14} /> {hasStartTime ? formatDate(event.startsAt)
+                    : new Date(event.startsAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" })}</small>
                 </div>
                 <div className="venue-event-price-row">
                   <p className="meta-line">{event.priceLabel}</p>
-                  {user && isFuture ? (
+                  {user && canSaveToRadar ? (
                     <button
                       type="button"
                       className={`venue-event-star-btn ${inRadar ? "active" : ""}`}
@@ -228,7 +230,7 @@ export default function VenueDetailFlowPage() {
                 </div>
                 {event.priceSecondaryLabel ? <small className="meta-line">{event.priceSecondaryLabel}</small> : null}
                 {event.origin === "automated" ? <small className="meta-line">Programação encontrada em fonte pública</small> : null}
-                <small className="meta-line">Começa {formatHour(event.startsAt)} - {event.endsAt ? `Termina ${formatHour(event.endsAt)}` : "Término não informado"}</small>
+                {hasStartTime ? <small className="meta-line">Começa {formatHour(event.startsAt)} - {event.endsAt ? `Termina ${formatHour(event.endsAt)}` : "Término não informado"}</small> : null}
                 {getAudienceBadges(event).length > 0 ? (
                   <div className="event-audience-row">
                     {getAudienceBadges(event).map((badge) => (

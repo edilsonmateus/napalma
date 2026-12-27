@@ -48,12 +48,19 @@ export function editorialPayloadDigest(item) {
   return createHash("sha256").update(JSON.stringify(canonicalize(Object.fromEntries(fields.map((field) => [field, item?.[field] ?? null]))))).digest("hex");
 }
 
-export function editorialWithCurrentReview(item, previousResult) {
+export const trustedEditorialSourceKeys = ["onde-tem-pagode", "samba-cidade"];
+
+export function editorialWithCurrentReview(item, previousResult, trustedSourceKey) {
   const classified = classifyAcquisitionEvent(item);
   const review = previousResult?.manualReview;
-  if (!review || review.payloadDigest !== editorialPayloadDigest(item)) return classified;
-  if (review.decision === "eligible" && (!classified.signals.title.length || classified.decision === "not_eligible" || classified.reason === "conflicting_genres")) return classified;
-  return { ...classified, decision: review.decision, reason: `admin_${review.decision}`, manualReview: review };
+  if (review?.payloadDigest === editorialPayloadDigest(item) &&
+    (review.decision !== "eligible" || (classified.signals.title.length && classified.decision !== "not_eligible" && classified.reason !== "conflicting_genres"))) {
+    return { ...classified, decision: review.decision, reason: `admin_${review.decision}`, manualReview: review };
+  }
+  if (trustedEditorialSourceKeys.includes(trustedSourceKey) && !classified.signals.outOfScope.length && classified.decision !== "not_eligible") {
+    return { ...classified, decision: "eligible", reason: "trusted_editorial_source", trustedSourceKey };
+  }
+  return classified;
 }
 
 export function editorialProcessingStatus(result, dedupeResult) {

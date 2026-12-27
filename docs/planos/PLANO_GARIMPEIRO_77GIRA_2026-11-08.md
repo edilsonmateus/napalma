@@ -265,6 +265,22 @@ Antes de cada etapa: reler as quatro referências iniciais, revalidar premissas 
 
 Validação no localhost: a rodada de 25/12/2026 a 03/01/2027 processou cinco candidatos da agenda de dezembro da Vila do Samba e registrou a pendência de janeiro. O navegador recuperou a rodada ao retornar à aba e exibiu a fila central com o filtro de fim de semana. A execução em segundo plano desta etapa usa o processo da API. Se ele for interrompido, os resultados já registrados ficam disponíveis e a rodada pode ser iniciada novamente após o prazo de detecção da interrupção.
 
+### Rodada unificada de fontes
+
+**Prioridade editorial.** Onde Tem Pagode e Samba Cidade têm prioridade na fila e podem aprovar editorialmente eventos compatíveis pela origem da evidência. Decisões humanas vigentes e sinais explícitos de conflito ou gênero fora do recorte prevalecem. A regra alcança os candidatos já salvos. A publicação continua exigindo fonte ativa, local verificado, início válido e deduplicação. Samba Cidade aguarda uma integração permitida.
+
+**Descoberta independente de Aquisição.** Anúncios com local identificável entram na fila mesmo sem oportunidade comercial. O banco reutiliza a entidade de vínculo com uma chave de descoberta e exclui esses locais da carteira e dos indicadores de Aquisição. Quando o anúncio omite o bairro, a descoberta fica específica daquele anúncio até a revisão, para evitar juntar unidades homônimas.
+
+A curadoria confirma endereço, bairro e região e registra a página pública consultada. O backend usa um cadastro existente compatível ou cria um perfil mínimo em rascunho, sem gestor. Ambiguidade, possível duplicidade ou gestão oficial bloqueiam essa ação. A publicação de teste continua separada da aprovação editorial e confere fonte ativa, horário futuro e duplicidade antes de exibir o evento.
+
+Na nova validação local, os 91 anúncios do Onde Tem Pagode entraram na fila, associados a 62 locais de descoberta. Um cenário isolado confirmou publicação na API pública com arte do rodízio e bloqueio quando já havia evento oficial correspondente. A fonte geral voltou ao estado anterior ao término do teste.
+
+- O comando **Garimpar eventos** inclui agendas elegíveis por casa e conectores gerais ativos. Cada conector geral lê sua página uma vez por rodada. A ativação administrativa é registrada no catálogo com justificativa e passa a valer para as próximas rodadas.
+- O primeiro adaptador geral lê a página de São Paulo do [Onde Tem Pagode](https://ondetempagode.com.br/cidade/sao-paulo). A consulta respeita o [robots.txt](https://ondetempagode.com.br/robots.txt) e usa somente os cartões da página. Horário de abertura e horário de show são tratados separadamente. Os eventos com casa identificada de forma inequívoca entram na fila com evidência e passam pelo mesmo serviço de deduplicação. A rodada informa as ocorrências sem vínculo e exclui casas já geridas oficialmente. A revisão de uso fica registrada antes de ativar a fonte.
+- O [Bar ao Vivo](https://baraovivo.com.br/agenda/sp/) respondeu com HTTP 200 na agenda e HTTP 302 em robots.txt, com destino à página inicial do site. A agenda examinada não anuncia feed ou API. O catálogo mostra o [contato oficial](https://baraovivo.com.br/contato/) para solicitar um feed, uma API ou a indicação de uma rota permitida, com escopo de uso e frequência. Após validar esse acesso, o conector poderá entrar na rodada única. VaiDançar, Evento ON e Samba Cidade ficam como referências enquanto estiverem sem acesso operacional ou conector validado. TocaOnde e Radar de Rolês ficam fora pelas restrições registradas. Sympla e Zig ficam fora do piloto.
+- A rodada guarda resultados parciais por casa ou fonte. A publicação continua sujeita às regras atuais e aos controles próprios da timeline.
+- Validação no localhost para 25/12/2026 a 03/01/2027: um clique executou a coleta da Vila do Samba e do Onde Tem Pagode. A agenda oficial processou cinco candidatos e registrou janeiro sem fonte elegível. A agenda geral retornou 91 anúncios sem vínculo inequívoco com as quatro oportunidades locais. Um teste separado com a Toca da Capivara, cadastrada temporariamente, guardou um candidato com evidência e confirmou que rodar de novo não cria duplicata. A ativação temporária e a oportunidade de teste foram removidas.
+
 ### Artes padrão para eventos de fonte pública
 
 - Em **Aquisição → Artes padrão de eventos públicos**, o administrador pode enviar várias artes, conferir as miniaturas e ativar ou desativar cada uma. O banco guarda a URL, o estado e o controle de uso. O upload aceita JPG, PNG e WebP de até 5 MB por arquivo, converte para WebP e guarda os arquivos no localhost durante o desenvolvimento ou no Cloudflare R2 em produção. Para a capa da timeline, o tamanho recomendado é 1080 × 1350 px (4:5).
@@ -338,9 +354,26 @@ Uma avaliação semântica pode ser enviada em `semanticAssessment` com `decisio
 
 ## Pendências que impedem ligar publicação automática
 
+Os itens abaixo registram o diagnóstico inicial de 08/11. A atualização de 27/12 registra a nova regra para horários e o teste da fila local.
+
 1. O primeiro conector encontrou início explícito para apenas 1 dos 4 anúncios do próximo fim de semana; os outros 3 permanecem sem início e em exceção. Não usar horário de abertura da casa como substituto.
 2. No banco local, apenas Vila do Samba coincide com a amostra do chat. A identidade já foi conferida na fonte oficial e o rascunho está vinculado por `convertedVenueId`. As oito capturas citadas no chat não estão anexadas a esta tarefa.
 3. Falta deduplicação aproximada contra eventos oficiais, decisão de prioridade entre fontes, tratamento de atualizações/cancelamentos e bloqueio de reimportação.
 4. Falta provedor semântico real. O schema aceita avaliação estruturada, mas nenhuma IA está conectada ao servidor.
 5. O término desconhecido já tem suporte no modelo, API e interfaces principais. Ainda falta a revisão visual autenticada e a política de atualização/cancelamento antes de publicar eventos reais.
 6. Faltam curadoria administrativa pós-publicação e teste de ponta a ponta autenticado. A identificação de origem existe no Explorar e detalhe; as demais superfícies precisam de revisão editorial. Até lá, o fluxo novo só armazena candidatos.
+
+## Publicação local com data e horário a confirmar — 27/12/2026
+
+- A data confirmada é suficiente para a publicação individual ou em lote quando o candidato atende às verificações de fonte, local, recorte editorial e duplicidade. O horário de abertura da casa segue separado do início do show.
+- A operação guarda a data no fuso de São Paulo e usa `startTimeKnown=false` quando o início está ausente. A timeline exibe «Horário a confirmar» pelo dia inteiro. Lembretes, indicações de evento ao vivo e roteiros por horário dependem de um início conhecido.
+- Se a data do término for ambígua, o horário fica na evidência de origem e a publicação omite o término.
+- O primeiro lote revisado de 27/12/2026 a 09/01/2027 publicou 69 eventos no localhost. Em 27 registros o início estava ausente. A repetição do lote publicou zero eventos adicionais. Os locais foram conferidos em fontes públicas, e três registros da Vila do Samba foram aprovados com a agenda oficial como evidência.
+- Anúncios que identificam a unidade explicitamente podem reaproveitar o endereço já confirmado mesmo quando o bairro vem vazio. Os registros locais repetidos de Bar Brahma Paulista, Boteco Boa Praça Paulista e Eu Tu Eles Paulista foram vinculados a uma unidade por estabelecimento, com as evidências preservadas.
+- A publicação segue habilitada para homologação local. A casa com acesso aprovado pode cadastrar sua programação oficial na gestão de agenda. A edição direta dos cards garimpados segue na curadoria administrativa.
+
+## Liberação em produção
+
+- A publicação administrativa em produção usa `GARIMPEIRO_PUBLICATION_ENABLED=true` no backend. Em desenvolvimento, a chave é `GARIMPEIRO_LOCAL_PUBLICATION_ENABLED=true`. O backend inicia com publicação desligada se a chave correspondente estiver ausente.
+- Conferir o deploy e `/health/ready` após as migrações. Em Garimpeiro, conferir as fontes gerais aprovadas, garimpar o período, confirmar o local dos candidatos que precisam de revisão e usar **Publicar elegíveis na timeline**. Verificar os eventos na página pública e conferir o histórico de auditoria.
+- A fila de cada ambiente usa sua própria base. A cobertura de produção deve ser conferida na coleta e publicação daquele ambiente. A variável pode ser desligada para suspender novas publicações. Eventos publicados podem ser retirados no painel de Garimpeiro, com opção de bloquear a reimportação.

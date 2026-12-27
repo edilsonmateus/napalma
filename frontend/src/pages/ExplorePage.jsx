@@ -459,12 +459,13 @@ export default function ExplorePage() {
   const baseEventRows = useMemo(() => {
     const q = debouncedQuery.trim().toLowerCase();
     const rows = [];
+    const today = saoPauloDateKey(nowMs);
     for (const event of events) {
       const time = new Date(event.startsAt).getTime();
-      const interval = event.endsAt ? getEventInterval(event.startsAt, event.endsAt) : null;
+      const interval = event.startTimeKnown !== false && event.endsAt ? getEventInterval(event.startsAt, event.endsAt) : null;
       if (Number.isNaN(time) || (event.endsAt && !interval)) continue;
       const endTime = interval?.end ?? time;
-      if (endTime <= nowMs) continue;
+      if (event.startTimeKnown === false ? saoPauloDateKey(event.startsAt) < today : endTime <= nowMs) continue;
       const venue = venueByName.get(String(event.venue || "").toLowerCase());
       if (!venue) continue;
       if (selectedRegion && venue.region !== selectedRegion) continue;
@@ -484,7 +485,7 @@ export default function ExplorePage() {
     } else if (!isEventInExploreScope(row.event.startsAt, timeScope, nowMs)) {
       return false;
     }
-    if (filterHour && saoPauloHour(row.event.startsAt) !== filterHour.slice(0, 2)) return false;
+    if (filterHour && (row.event.startTimeKnown === false || saoPauloHour(row.event.startsAt) !== filterHour.slice(0, 2))) return false;
     return true;
   }), [baseEventRows, filterDate, filterHour, liveOnly, timeScope, nowMs]);
   const liveEventsCount = useMemo(() => eventRows.filter((row) => row.isLiveNow).length, [eventRows]);
@@ -502,6 +503,7 @@ export default function ExplorePage() {
   const onTrackRecommendations = useMemo(() => {
     if (!onTrackActive) return [];
     return baseEventRows
+      .filter((row) => row.event.startTimeKnown !== false)
       .map((row) => {
         const startsAt = new Date(row.nextEvent.startsAt).getTime();
         const distance = distanceKm(onTrackLocation, row.venue);
@@ -1154,7 +1156,9 @@ export default function ExplorePage() {
                     <p className="meta-line venue-neighborhood-line">{venue.neighborhood}</p>
                     {eventItem.origin === "automated" ? <small className="event-origin-note">Programação encontrada em fonte pública</small> : null}
                     {!isLiveNow ? (
-                      <small className="meta-line event-starts-line"><CalendarClock size={14} /> Começa às {formatHour(eventItem.startsAt)} • {formatDayMonth(eventItem.startsAt)}{!eventItem.endsAt ? " · término não informado" : ""}</small>
+                      <small className="meta-line event-starts-line"><CalendarClock size={14} /> {eventItem.startTimeKnown === false
+                        ? `${formatDayMonth(eventItem.startsAt)} · Horário a confirmar`
+                        : `Começa às ${formatHour(eventItem.startsAt)} • ${formatDayMonth(eventItem.startsAt)}${!eventItem.endsAt ? " · término não informado" : ""}`}</small>
                     ) : (
                       <small className="meta-line event-live-inline"><span className="live-dot" /><strong>Tá rolando</strong><span>termina às {formatHour(eventItem.endsAt)}</span></small>
                     )}

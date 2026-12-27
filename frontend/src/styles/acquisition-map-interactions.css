@@ -179,3 +179,76 @@
 .garimpeiro-card progress {
   width: min(280px, 100%);
 }
+
+.garimpeiro-result-list {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.garimpeiro-result-card {
+  border: 1px solid #303c48;
+  border-radius: 8px;
+  background: #18232d;
+  color: #edf4fb;
+  overflow-wrap: anywhere;
+}
+
+.garimpeiro-result-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  justify-content: space-between;
+  column-gap: 14px;
+  row-gap: 8px;
+  padding: 12px;
+}
+
+.garimpeiro-result-copy {
+  flex: 1 1 16rem;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.garimpeiro-result-copy h4 {
+  font-size: 16px;
+}
+
+.garimpeiro-result-copy small {
+  color: #b6c9db;
+}
+
+.garimpeiro-result-summary .garimpeiro-result-warning {
+  color: #ffd08a;
+}
+
+.garimpeiro-result-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.garimpeiro-result-actions .garimpeiro-approve:not(:disabled) {
+  background: #e1ebf4;
+  color: #17212c;
+}
+
+.garimpeiro-result-actions .garimpeiro-expand {
+  min-width: 34px;
+  padding-inline: 8px;
+  font-size: 17px;
+}
+
+.garimpeiro-result-status {
+  color: #badecd;
+  font-size: 12px;
+}
+
+.garimpeiro-result-details {
+  border-top: 1px solid #303c48;
+  padding: 12px;
+}

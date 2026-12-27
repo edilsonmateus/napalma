@@ -84,9 +84,9 @@ import {
   updateAcquisitionEventSource
 } from "../controllers/acquisition.controller.js";
 import { createAcquisitionVenueDraft, verifyAcquisitionLeadIdentity } from "../controllers/acquisitionProfile.controller.js";
-import { getAcquisitionVenuesToMonitor, listAcquisitionEventCandidates, publishAcquisitionEventCandidate, reviewAcquisitionEventCandidate, searchAcquisitionExistingEvents, submitAcquisitionEventCandidates, withdrawAcquisitionEventCandidate } from "../controllers/eventCandidates.controller.js";
+import { getAcquisitionVenuesToMonitor, listAcquisitionEventCandidates, publishAcquisitionEventCandidate, publishAcquisitionPeriod, reviewAcquisitionEventCandidate, searchAcquisitionExistingEvents, submitAcquisitionEventCandidates, verifyGarimpeiroVenue, withdrawAcquisitionEventCandidate } from "../controllers/eventCandidates.controller.js";
 import { createAcquisitionDefaultPoster, listAcquisitionDefaultPosters, updateAcquisitionDefaultPoster } from "../controllers/acquisitionDefaultPosters.controller.js";
-import { latestAcquisitionBatch, runAcquisitionLeadCapture, runAcquisitionSourceManual, startAcquisitionBatch } from "../controllers/acquisitionCapture.controller.js";
+import { latestAcquisitionBatch, listGarimpeiroGlobalSources, runAcquisitionLeadCapture, runAcquisitionSourceManual, startAcquisitionBatch, updateGarimpeiroGlobalSource } from "../controllers/acquisitionCapture.controller.js";
 import { createClaimRequest, decideClaim, getOperationsClaimDetail, listClaims, listMyClaims, listOperationsClaims } from "../controllers/claims.controller.js";
 import { getOperationsModerationQueue, getOperationsSettingsOverview, listOperationsAccessGrants, setOperationsAccessGrant } from "../controllers/operations.controller.js";
 import { getOperationsConfirmationOptions, getOperationsRegistrationOptions, getOperationsWebAuthnStatus, verifyOperationsConfirmation, verifyOperationsRegistration } from "../controllers/operationsWebauthn.controller.js";
@@ -349,7 +349,9 @@ router.get("/acquisition/existing-events", ...canManageAcquisition, searchAcquis
 router.get("/acquisition/event-candidates", ...canManageAcquisition, listAcquisitionEventCandidates);
 router.post("/acquisition/event-candidates", ...canManageAcquisition, submitAcquisitionEventCandidates);
 router.patch("/acquisition/event-candidates/:id/editorial-review", ...canManageAcquisition, reviewAcquisitionEventCandidate);
+router.post("/acquisition/discovered-venues/:id/verify", ...canManageAcquisition, verifyGarimpeiroVenue);
 router.post("/acquisition/event-candidates/:id/publish", ...canManageAcquisition, publishAcquisitionEventCandidate);
+router.post("/acquisition/event-candidates/publish-period", ...canManageAcquisition, publishAcquisitionPeriod);
 router.post("/acquisition/event-candidates/:id/withdraw", ...canManageAcquisition, withdrawAcquisitionEventCandidate);
 router.get("/acquisition/default-posters", ...canManageAcquisition, listAcquisitionDefaultPosters);
 router.post("/acquisition/default-posters", ...canManageAcquisition, uploadLimiter, imageUpload.single("file"), createAcquisitionDefaultPoster);
@@ -358,6 +360,8 @@ router.post("/acquisition/event-sources/:sourceId/run-manual", ...canManageAcqui
 router.post("/acquisition/leads/:id/event-capture", ...canManageAcquisition, runAcquisitionLeadCapture);
 router.get("/acquisition/capture-batch", ...canManageAcquisition, latestAcquisitionBatch);
 router.post("/acquisition/capture-batch", ...canManageAcquisition, startAcquisitionBatch);
+router.get("/acquisition/global-sources", ...canManageAcquisition, listGarimpeiroGlobalSources);
+router.patch("/acquisition/global-sources/:key", ...canManageAcquisition, updateGarimpeiroGlobalSource);
 router.get("/acquisition/analytics", ...canManageAcquisition, getAcquisitionAnalytics);
 router.post("/acquisition/leads", ...canManageAcquisition, createAcquisitionLead);
 router.post("/acquisition/leads/:id/event-sources", ...canManageAcquisition, createAcquisitionEventSource);

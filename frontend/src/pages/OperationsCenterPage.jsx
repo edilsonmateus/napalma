@@ -213,9 +213,10 @@ function buildAgendaText({ date, items, opening, closing, style }) {
   const lines = [agendaDateLabel(date), ""];
   if (opening.trim()) lines.push(opening.trim(), "");
   if (items.length) {
-    lines.push(...items.map((item) => style === "compact"
-      ? `${agendaHour(item.startsAt)} — ${item.venue}: ${item.artist}`
-      : `• ${agendaHour(item.startsAt)} — ${item.venue}: ${item.artist}`));
+    lines.push(...items.map((item) => {
+      const hour = item.startTimeKnown === false ? "Horário a confirmar" : agendaHour(item.startsAt);
+      return `${style === "compact" ? "" : "• "}${hour} — ${item.venue}: ${item.artist}`;
+    }));
   } else {
     lines.push("Ainda não há eventos públicos confirmados nesta data.");
   }

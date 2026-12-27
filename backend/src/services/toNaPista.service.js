@@ -54,6 +54,7 @@ export async function findSuggestionForSession(session, { now = new Date() } = {
     where: {
       OR: [{ endDate: { gt: now } }, { endDate: null, startDate: { gt: now } }],
       startDate: { lte: horizon },
+      startTimeKnown: true,
       ...(deliveredIds.length ? { id: { notIn: deliveredIds } } : {})
     },
     include: { venue: true },

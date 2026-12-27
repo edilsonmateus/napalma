@@ -148,7 +148,7 @@ export default function PelaHoraPage() {
   const revokePelaHoraShare = useRevokePelaHoraShareMutation();
 
   const filteredByDate = useMemo(() => {
-    return events.filter((event) => toDateInput(event.startsAt) === date);
+    return events.filter((event) => event.startTimeKnown !== false && toDateInput(event.startsAt) === date);
   }, [events, date]);
 
   const selectedEvents = useMemo(

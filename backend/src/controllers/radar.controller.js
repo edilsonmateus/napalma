@@ -23,6 +23,7 @@ function mapRadarEvent(markedEvent) {
     type: event.type,
     tags: event.tags ?? [],
     startsAt: event.startDate,
+    startTimeKnown: event.startTimeKnown,
     priceLabel: formatPriceLabel(event.priceMin, event.priceMax, event.ticketType),
     priceSecondaryLabel: formatPriceSecondaryLabel(event),
     imageUrl: event.imageUrl ?? event.venue.imageUrl ?? "",

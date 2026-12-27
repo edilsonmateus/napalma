@@ -6,15 +6,42 @@ import { localDateAndTime } from "../services/acquisitionCandidateMatching.servi
 import { fetchPublicHtml } from "../services/publicHtmlFetch.service.js";
 import { extractVilaDoSambaCandidates, supportsVilaDoSambaSource, vilaDoSambaSourceMonth } from "../services/vilaDoSambaConnector.service.js";
 import { acquisitionCapturePeriodSchema, acquisitionCaptureRange, splitAcquisitionRangeByMonth } from "../services/acquisitionCapturePeriod.service.js";
+import { collectGlobalSource, globalSources } from "../services/garimpeiroGlobalSources.service.js";
 
 const paramsSchema = z.object({ sourceId: z.string().uuid() });
 const leadParamsSchema = z.object({ id: z.string().uuid() });
 const monitoredLead = {
-  id: true, venueName: true, convertedVenueId: true,
+  id: true, venueName: true, convertedVenueId: true, discoveryKey: true,
   convertedVenue: { select: { managerUserId: true, _count: { select: { managerAccesses: true } } } }
 };
 const batchStaleMs = 5 * 60_000;
 const withSources = { ...monitoredLead, eventSources: { orderBy: [{ reviewedAt: "desc" }, { id: "asc" }] } };
+const sourceApproval = z.object({ enabled: z.boolean(), approvalNote: z.string().trim().min(15).max(500) }).strict();
+
+export async function listGarimpeiroGlobalSources(_req, res, next) {
+  try {
+    const approvals = await prisma.garimpeiroGlobalSource.findMany();
+    res.json({ items: globalSources.map((source) => {
+      const approval = approvals.find(({ key }) => key === source.key);
+      return { ...source, enabled: approval?.enabled ?? false, approvalNote: approval?.approvalNote ?? "" };
+    }) });
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function updateGarimpeiroGlobalSource(req, res, next) {
+  try {
+    const source = globalSources.find(({ key, state }) => key === req.params.key && state === "review");
+    if (!source) return res.status(422).json({ message: "Esta fonte ainda não está disponível para ativação." });
+    const data = { ...sourceApproval.parse(req.body), reviewedAt: new Date() };
+    const item = await prisma.garimpeiroGlobalSource.upsert({ where: { key: source.key }, create: { key: source.key, ...data }, update: data });
+    await recordAuditEvent({ req, action: "acquisition.global_source_reviewed", subjectType: "garimpeiro_global_source", subjectId: source.key, metadata: { enabled: data.enabled } });
+    res.json({ item });
+  } catch (error) {
+    next(error);
+  }
+}
 
 function isClaimed(lead) {
   return lead.convertedVenue?.managerUserId || lead.convertedVenue?._count.managerAccesses;
@@ -137,35 +164,47 @@ export async function startAcquisitionBatch(req, res, next) {
     const period = acquisitionCapturePeriodSchema.safeParse(req.body ?? { preset: "7" });
     if (!period.success) return res.status(400).json({ message: "Escolha 7, 15 ou 30 dias ou informe um intervalo válido de até 90 dias." });
     const range = acquisitionCaptureRange(period.data);
-    const leads = (await prisma.acquisitionLead.findMany({
-      where: { eventSources: { some: { type: "official_agenda" } } },
-      orderBy: [{ venueName: "asc" }, { id: "asc" }],
-      select: withSources
-    })).filter((lead) => !isClaimed(lead) && lead.eventSources.some((source) => supportsVilaDoSambaSource(source, lead)));
+    const [leads, approvals] = await Promise.all([
+      prisma.acquisitionLead.findMany({ orderBy: [{ venueName: "asc" }, { id: "asc" }], select: { ...withSources, city: true, neighborhood: true, discoveryVerifiedAt: true } }),
+      prisma.garimpeiroGlobalSource.findMany({ where: { enabled: true }, select: { key: true } })
+    ]);
+    const jobs = [
+      ...leads.filter((lead) => !isClaimed(lead) && lead.eventSources.some((source) => supportsVilaDoSambaSource(source, lead)))
+        .map((lead) => async () => ({ leadId: lead.id, venueName: lead.venueName, ...await collectLead(req, lead, range) })),
+      ...globalSources.filter((source) => source.state === "review" && approvals.some(({ key }) => key === source.key))
+        .map((source) => async () => {
+          try {
+            return await collectGlobalSource(prisma, source, range, leads);
+          } catch (error) {
+            return { sourceKey: source.key, venueName: source.name, candidatesSaved: 0, coverage: [{
+              ...range, sourceUrl: source.url, status: "failed", message: String(error?.message || "Falha na consulta").slice(0, 300)
+            }] };
+          }
+        })
+    ];
     const { item, started } = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('acquisition-capture-batch'), 0)::text AS acquired`;
       await expireInterruptedBatches(tx);
       const running = await tx.acquisitionCaptureBatch.findFirst({ where: { status: "running" } });
       if (running) return { item: running, started: false };
       const item = await tx.acquisitionCaptureBatch.create({
-        data: { ...range, total: leads.length, status: leads.length ? "running" : "partial" }
+        data: { ...range, total: jobs.length, status: jobs.length ? "running" : "partial" }
       });
-      return { item, started: Boolean(leads.length) };
+      return { item, started: Boolean(jobs.length) };
     });
-    if (started) void runBatch(req, item.id, range, leads);
+    if (started) void runBatch(item.id, jobs);
     res.status(202).json({ item });
   } catch (error) {
     next(error);
   }
 }
 
-async function runBatch(req, id, range, leads) {
+async function runBatch(id, jobs) {
   const results = [];
   const where = { id, status: "running" };
   try {
-    for (const lead of leads) {
-      const result = await collectLead(req, lead, range);
-      results.push({ leadId: lead.id, venueName: lead.venueName, ...result });
+    for (const job of jobs) {
+      results.push(await job());
       const updated = await prisma.acquisitionCaptureBatch.updateMany({ where, data: { processed: results.length, results } });
       if (!updated.count) return;
     }

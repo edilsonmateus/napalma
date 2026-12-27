@@ -260,22 +260,24 @@ async function getSummary() {
     closed,
     overdue
   ] = await Promise.all([
-    prisma.acquisitionLead.count(),
+    prisma.acquisitionLead.count({ where: { discoveryKey: null } }),
     prisma.acquisitionLead.count({
-      where: { status: { notIn: ["closed", "lost"] } }
+      where: { discoveryKey: null, status: { notIn: ["closed", "lost"] } }
     }),
     prisma.acquisitionLead.count({
       where: {
+        discoveryKey: null,
         OR: [
           { status: "presentation_scheduled" },
           { presentationAt: { not: null } }
         ]
       }
     }),
-    prisma.acquisitionLead.count({ where: { status: "proposal_sent" } }),
-    prisma.acquisitionLead.count({ where: { status: "closed" } }),
+    prisma.acquisitionLead.count({ where: { discoveryKey: null, status: "proposal_sent" } }),
+    prisma.acquisitionLead.count({ where: { discoveryKey: null, status: "closed" } }),
     prisma.acquisitionLead.count({
       where: {
+        discoveryKey: null,
         status: { notIn: ["closed", "lost"] },
         nextFollowUpAt: { lt: now }
       }
@@ -295,6 +297,7 @@ export async function listAcquisitionLeads(req, res, next) {
     const now = new Date();
 
     const where = {
+      ...(req.query.includeDiscovered === "true" ? {} : { discoveryKey: null }),
       ...(status && status !== "all" ? { status } : {}),
       ...(temperature && temperature !== "all" ? { temperature } : {}),
       ...(city ? { city: { contains: city, mode: "insensitive" } } : {}),
@@ -715,7 +718,7 @@ export async function getAcquisitionAnalytics(req, res, next) {
     const { days, status } = analyticsSchema.parse(req.query);
     const dateKeys = reportDateKeys(days);
     const start = startOfReportDay(dateKeys[0]);
-    const leadWhere = status === "all" ? {} : { status };
+    const leadWhere = { discoveryKey: null, ...(status === "all" ? {} : { status }) };
 
     const [newLeads, interactions, statusChanges, activeLeads, periodLeads, statusGroups] = await Promise.all([
       prisma.acquisitionLead.findMany({
@@ -731,7 +734,7 @@ export async function getAcquisitionAnalytics(req, res, next) {
         select: { id: true, fromStatus: true, toStatus: true, changedAt: true, leadId: true }
       }),
       prisma.acquisitionLead.findMany({
-        where: { status: { notIn: ["closed", "lost"] } },
+        where: { discoveryKey: null, status: { notIn: ["closed", "lost"] } },
         select: {
           id: true,
           venueName: true,
@@ -748,7 +751,7 @@ export async function getAcquisitionAnalytics(req, res, next) {
           interactions: { orderBy: { createdAt: "asc" }, take: 1, select: { createdAt: true } }
         }
       }),
-      prisma.acquisitionLead.groupBy({ by: ["status"], _count: { _all: true } })
+      prisma.acquisitionLead.groupBy({ by: ["status"], where: { discoveryKey: null }, _count: { _all: true } })
     ]);
 
     const buckets = new Map();

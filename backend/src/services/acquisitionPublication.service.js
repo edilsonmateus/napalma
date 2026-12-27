@@ -7,7 +7,8 @@ import { GARIMPEIRO_PROFILE_ORIGIN } from "./acquisitionProfilePreparation.servi
 import { assignAcquisitionDefaultPoster } from "./acquisitionDefaultPoster.service.js";
 
 export function acquisitionPublicationEnabled() {
-  return process.env.NODE_ENV !== "production" && process.env.GARIMPEIRO_LOCAL_PUBLICATION_ENABLED === "true";
+  if (process.env.NODE_ENV === "production") return process.env.GARIMPEIRO_PUBLICATION_ENABLED === "true";
+  return process.env.GARIMPEIRO_LOCAL_PUBLICATION_ENABLED === "true";
 }
 
 const includes = {
@@ -54,19 +55,25 @@ function publishCandidate(prisma, id, actorUserId) {
       return { status: 409, reasons: ["new_observation_required"] };
     }
     const parsed = eventCandidateSchema.safeParse(candidate.normalizedPayload);
-    if (!parsed.success || !parsed.data.startTime) return { status: 422, reasons: ["invalid_candidate"] };
+    if (!parsed.success) return { status: 422, reasons: ["invalid_candidate"] };
     const payload = parsed.data;
     const { lead } = candidate;
     const venue = lead.convertedVenue;
     const evidence = candidate.evidences.find((item) => item.sourceId === payload.sourceId &&
       sourceMatchesEvidence(item.source, payload) && sourceMatchesEvidence(item.source, { ...payload, sourceUrl: item.sourceUrl }));
-    const editorial = editorialWithCurrentReview(payload, candidate.editorialResult);
-    const type = { samba: "roda_samba", pagode: "pagode", "samba-rock": "samba_rock" }[editorial.genres[0]];
+    const globalKey = evidence?.source.metadata?.globalSourceKey;
+    const globalApproval = globalKey ? await tx.garimpeiroGlobalSource.findUnique({ where: { key: globalKey } }) : null;
+    const editorial = editorialWithCurrentReview(payload, candidate.editorialResult, globalApproval?.enabled ? globalKey : undefined);
+    const automaticallyApproved = editorial.reason === "trusted_editorial_source";
+    const type = { samba: "roda_samba", pagode: "pagode", "samba-rock": "samba_rock" }[editorial.genres[0]]
+      || (automaticallyApproved ? "roda_samba" : null);
     const leads = await tx.acquisitionLead.findMany({ select: { id: true, city: true, address: true, addressNumber: true, websiteUrl: true } });
     const readiness = assessCandidateReadiness({ ...candidate, editorialResult: editorial }, lead, acquisitionLeadIdentityConflicts(lead, leads));
     const reasons = [...readiness.reasons];
-    if (editorial.manualReview?.evidenceId !== evidence?.id || !editorial.manualReview || !type) reasons.push("editorial_unconfirmed");
-    if (!evidence || !["official_site", "official_agenda"].includes(payload.sourceType)) reasons.push("source_ineligible");
+    if (!type || (!automaticallyApproved && editorial.manualReview?.evidenceId !== evidence?.id) ||
+      (!automaticallyApproved && !editorial.manualReview)) reasons.push("editorial_unconfirmed");
+    if (!evidence || (!["official_site", "official_agenda"].includes(payload.sourceType) &&
+      !(payload.sourceType === "aggregator" && globalApproval?.enabled))) reasons.push("source_ineligible");
     if (venue?.visibilityStatus === "paused" || (venue?.visibilityStatus === "draft" && venue.creationOrigin !== GARIMPEIRO_PROFILE_ORIGIN)) {
       reasons.push("venue_visibility_restricted");
     }
@@ -78,13 +85,14 @@ function publishCandidate(prisma, id, actorUserId) {
     if (assessCandidateMatches(payload, peers, events).decision !== "no_match") {
       return { status: 409, reasons: ["dedupe_unconfirmed"] };
     }
-    const startDate = saoPauloInstant(payload.date, payload.startTime);
-    const endDate = payload.endTime ? saoPauloInstant(payload.date, payload.endTime) : null;
-    if (!startDate || startDate <= new Date() || (payload.endTime && (!endDate || endDate <= startDate))) {
-      return { status: 422, reasons: ["invalid_candidate_time"] };
-    }
+    const startTimeKnown = Boolean(payload.startTime);
+    // Date-only events use local midnight as a calendar and sorting anchor.
+    const startDate = saoPauloInstant(payload.date, payload.startTime ?? "00:00");
+    if (!startDate) return { status: 422, reasons: ["invalid_candidate_time"] };
+    const reportedEnd = startTimeKnown && payload.endTime ? saoPauloInstant(payload.date, payload.endTime) : null;
+    const endDate = reportedEnd > startDate ? reportedEnd : null;
     const data = {
-      title: payload.title, type, tags: editorial.genres, startDate, endDate,
+      title: payload.title, type, tags: editorial.genres, startDate, startTimeKnown, endDate,
       ticketType: payload.price.type, priceMin: payload.price.min, priceMax: payload.price.max, ticketUrl: payload.ticketUrl,
       status: "confirmed", acquisitionSourceUrl: evidence.sourceUrl, acquisitionObservedAt: evidence.observedAt
     };
@@ -99,7 +107,10 @@ function publishCandidate(prisma, id, actorUserId) {
       await tx.venue.update({ where: { id: venue.id }, data: { visibilityStatus: "published", visibilityChangedAt: new Date() } });
     }
     await tx.acquisitionEventCandidate.update({ where: { id }, data: { withdrawnAt: null } });
-    await tx.auditLog.create({ data: { actorUserId, action: "acquisition.event_published_locally", subjectType: "event", subjectId: event.id, metadata: { candidateId: id, sourceId: evidence.sourceId } } });
+    await tx.auditLog.create({ data: {
+      actorUserId, action: "acquisition.event_published", subjectType: "event", subjectId: event.id,
+      metadata: { candidateId: id, sourceId: evidence.sourceId, environment: process.env.NODE_ENV === "production" ? "production" : "development" }
+    } });
     return { status: 200, eventId: event.id };
   });
 }

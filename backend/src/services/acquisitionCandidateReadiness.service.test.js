@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assessCandidateReadiness } from "./acquisitionCandidateReadiness.service.js";
+import { assessCandidateReadiness, hasCandidateStartPassed } from "./acquisitionCandidateReadiness.service.js";
 import { acquisitionVenueIdentityDigest } from "./acquisitionVenueIdentityVerification.service.js";
 
 const baseLead = { id: "lead-1", venueName: "Casa X", city: "São Paulo", address: "Rua X, 12", neighborhood: "Centro", websiteUrl: "https://casax.example/", convertedVenueId: "venue-1", convertedVenue: { name: "Casa X", city: "São Paulo", address: "R. X, 12 - Centro", managerUserId: null, _count: { managerAccesses: 0 } } };
@@ -10,14 +10,21 @@ describe("candidate publication readiness", () => {
   it("accepts only a fully supported candidate", () => {
     expect(assessCandidateReadiness(candidate, lead)).toEqual({ readyForPublication: true, reasons: [] });
   });
-  it("blocks missing time, ambiguous editorial, duplicate and incomplete venue", () => {
+  it("blocks ambiguous editorial, duplicate and incomplete venue even without a start time", () => {
     const result = assessCandidateReadiness({ ...candidate, startTime: null, endTime: null, editorialResult: { decision: "uncertain" }, dedupeResult: { decision: "needs_review" } }, { ...lead, address: null, convertedVenueId: null });
     expect(result.readyForPublication).toBe(false);
-    expect(result.reasons).toEqual(expect.arrayContaining(["editorial_unconfirmed", "start_time_missing", "dedupe_unconfirmed", "venue_identity_incomplete", "venue_profile_missing", "venue_id_mismatch"]));
+    expect(result.reasons).toEqual(expect.arrayContaining(["editorial_unconfirmed", "dedupe_unconfirmed", "venue_identity_incomplete", "venue_profile_missing", "venue_id_mismatch"]));
   });
-  it("allows an unknown end but blocks an ambiguous overnight end", () => {
+  it("accepts a date-only candidate until the end of its São Paulo day", () => {
+    const dateOnly = { ...candidate, eventDate: "2026-11-14", startTime: null, endTime: null };
+    const observedAt = new Date("2026-11-15T02:59:59Z");
+    const verifiedLead = { ...lead, identityVerifications: [{ ...lead.identityVerifications[0], verifiedAt: observedAt }] };
+    expect(assessCandidateReadiness(dateOnly, verifiedLead, [], observedAt)).toEqual({ readyForPublication: true, reasons: [] });
+    expect(hasCandidateStartPassed(dateOnly.eventDate, null, new Date("2026-11-15T03:00:00Z"))).toBe(true);
+  });
+  it("allows publication when the end is unknown or its date is ambiguous", () => {
     expect(assessCandidateReadiness({ ...candidate, endTime: null }, lead).readyForPublication).toBe(true);
-    expect(assessCandidateReadiness({ ...candidate, endTime: "02:00" }, lead).reasons).toContain("end_date_ambiguous");
+    expect(assessCandidateReadiness({ ...candidate, endTime: "02:00" }, lead).readyForPublication).toBe(true);
   });
   it("blocks claimed houses and a source that became ineligible", () => {
     const result = assessCandidateReadiness({ ...candidate, evidences: [{ source: { eligibilityStatus: "ineligible", blockedByAdmin: true } }] }, { ...lead, convertedVenue: { ...lead.convertedVenue, managerUserId: "owner", _count: { managerAccesses: 1 } } });
