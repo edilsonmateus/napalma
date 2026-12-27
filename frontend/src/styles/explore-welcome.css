@@ -1,0 +1,122 @@
+.explore-welcome {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(20px, 6vw, 30px);
+  border: 1px solid var(--border-default);
+  border-radius: 20px;
+  background: radial-gradient(ellipse at top left, #282038, var(--bg-surface) 72%);
+  color: var(--text-primary);
+  box-shadow: 0 24px 72px #0008;
+}
+
+.explore-welcome::backdrop {
+  background: rgb(9 7 13 / 68%);
+}
+
+body:has(.explore-welcome[open]) {
+  overflow: hidden;
+}
+
+.explore-welcome-logo {
+  display: block;
+  height: auto;
+  margin: 2px 0 16px;
+}
+
+.explore-welcome h2 {
+  margin: 0 0 6px;
+  font-size: clamp(1.5rem, 5vw, 1.85rem);
+  line-height: 1.16;
+  font-weight: 700;
+}
+
+.explore-welcome p {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.explore-welcome-account {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.explore-welcome-install {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.explore-welcome > p + .explore-welcome-install {
+  margin-top: 20px;
+}
+
+.explore-welcome-primary,
+.explore-welcome-secondary,
+.explore-welcome-skip,
+.explore-welcome-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 14px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-input);
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.explore-welcome-primary {
+  background-color: var(--primary-gold);
+  color: var(--primary-black);
+}
+
+.explore-welcome-secondary {
+  background: #ffffff0a;
+  border-color: #ffffff30;
+  color: var(--text-primary);
+}
+
+.explore-welcome-close,
+.explore-welcome-skip {
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.explore-welcome-close {
+  position: absolute;
+  inset: 10px 10px auto auto;
+  width: 44px;
+  padding: 0;
+}
+
+.explore-welcome-skip {
+  width: 100%;
+  margin-top: 10px;
+  font-weight: 600;
+}
+
+.explore-welcome :is(a, button):focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.explore-welcome :is(a, button):hover:not(:disabled) {
+  filter: brightness(1.13);
+}
+
+.explore-welcome button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}

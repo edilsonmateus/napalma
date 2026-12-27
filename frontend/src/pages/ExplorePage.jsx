@@ -15,6 +15,7 @@ import AdSlotCard from "../components/ads/AdSlotCard";
 import AdSlotCarousel from "../components/ads/AdSlotCarousel";
 import VerifiedBadge from "../components/common/VerifiedBadge";
 import ExploreVenueSearch from "../components/common/ExploreVenueSearch";
+import ExploreWelcomeDialog from "../components/common/ExploreWelcomeDialog";
 import { buildGoogleMapsLink, buildUberLink, buildWazeLink } from "../utils/maps";
 import { getAudienceBadges } from "../utils/eventAudienceBadges";
 import { trackAnalyticsEvent } from "../services/analytics.service";
@@ -32,6 +33,7 @@ import { useAuthStore } from "../store/authStore";
 import { resolveMediaUrl } from "../services/api";
 import RadarStarIcon from "../components/events/RadarStarIcon";
 import { getPendingLegalSignatures, useMyLegalSignaturesQuery } from "../hooks/useLegalSignaturesQuery";
+import { isStandalonePwa } from "../utils/installPrompt";
 import {
   addCalendarDays,
   EXPLORE_TIME_ZONE,
@@ -134,11 +136,6 @@ function loadOnTrackSession() {
   } catch (_error) {
     return null;
   }
-}
-
-function isStandalonePwa() {
-  if (typeof window === "undefined") return false;
-  return window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator?.standalone === true;
 }
 
 function parseCoordinate(value) {
@@ -699,6 +696,7 @@ export default function ExplorePage() {
 
   return (
     <section className="screen screen-explore">
+      <ExploreWelcomeDialog />
       <div className="explore-sticky-controls">
       <header className="page-header explore-logo-header">
         <div className="explore-header-row">

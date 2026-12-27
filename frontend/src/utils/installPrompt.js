@@ -2,6 +2,11 @@ let deferredInstallPrompt = null;
 let isSetupDone = false;
 const listeners = new Set();
 
+export function isStandalonePwa() {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator?.standalone === true);
+}
+
 function emit() {
   listeners.forEach((listener) => {
     try {
@@ -39,8 +44,8 @@ export async function promptInstallApp() {
   const promptEvent = deferredInstallPrompt;
   deferredInstallPrompt = null;
   emit();
-  promptEvent.prompt();
   try {
+    await promptEvent.prompt();
     return await promptEvent.userChoice;
   } catch (_error) {
     return null;
