@@ -1630,6 +1630,7 @@ model VenueManagerAccess {
 model Event {
   id                   String     @id @default(uuid())
   title                String
+  timelineTitle        String?    @db.VarChar(180)
   description          String?
   imageUrl             String?
   posterImageUrl       String?
@@ -2090,6 +2091,7 @@ model AcquisitionEventCandidate {
   leadId             String
   fingerprint        String
   title              String
+  timelineTitle      String?  @db.VarChar(180)
   eventDate          String
   startTime          String?
   endTime            String?

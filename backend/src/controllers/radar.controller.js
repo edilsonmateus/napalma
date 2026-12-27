@@ -5,6 +5,7 @@ import { formatPriceLabel, formatPriceSecondaryLabel } from "../utils/price.js";
 import { cancelRadarEventReminders, scheduleRadarEventReminder } from "../services/eventReminder.service.js";
 import { publicVenueRelationWhere } from "../services/venueVisibility.service.js";
 import { publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
+import { publicEventTitle } from "../services/acquisitionEventTitle.service.js";
 
 const eventIdSchema = z.object({
   eventId: z.string().uuid()
@@ -15,7 +16,7 @@ function mapRadarEvent(markedEvent) {
   return {
     id: event.id,
     artistId: event.artists[0]?.artist.id ?? null,
-    title: event.title,
+    title: publicEventTitle(event),
     origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
     artist: event.artists[0]?.artist.name ?? "",
     artistVerified: Boolean(event.artists[0]?.artist?.isVerified),

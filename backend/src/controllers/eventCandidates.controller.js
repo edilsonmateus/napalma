@@ -6,7 +6,8 @@ import { occurrenceOnDate } from "../services/acquisitionCandidateMatching.servi
 import { classifyAcquisitionEvent, editorialPayloadDigest, editorialProcessingStatus, editorialWithCurrentReview, trustedEditorialSourceKeys } from "../services/acquisitionEditorial.service.js";
 import { recordAuditEvent } from "../services/audit.service.js";
 import { acquisitionLeadIdentityConflicts } from "../services/acquisitionVenueIdentity.service.js";
-import { acquisitionPublicationEnabled, publishAcquisitionCandidate, withdrawAcquisitionCandidate } from "../services/acquisitionPublication.service.js";
+import { acquisitionPublicationEnabled, publishAcquisitionCandidate, setAcquisitionTimelineTitle, withdrawAcquisitionCandidate } from "../services/acquisitionPublication.service.js";
+import { normalizeAcquisitionEventTitle, publicEventTitle } from "../services/acquisitionEventTitle.service.js";
 import { acquisitionCurationView } from "../services/acquisitionCurationView.service.js";
 import { acquisitionDateSchema, isAcquisitionWeekend } from "../services/acquisitionCapturePeriod.service.js";
 import { verifyDiscoveredVenue } from "../services/garimpeiroVenueDiscovery.service.js";
@@ -101,12 +102,14 @@ export async function listAcquisitionEventCandidates(req, res, next) {
     const now = new Date();
     const publicationEnabled = acquisitionPublicationEnabled();
     const include = {
-        publishedEvent: { select: { id: true, status: true } },
+        publishedEvent: { select: { id: true, status: true, title: true, timelineTitle: true, origin: true,
+          startDate: true, startTimeKnown: true, endDate: true,
+          venue: { select: { name: true, neighborhood: true, city: true, region: true } } } },
         lead: { select: {
-          id: true, venueName: true, city: true, address: true, addressNumber: true, neighborhood: true,
+          id: true, venueName: true, city: true, address: true, addressNumber: true, neighborhood: true, region: true,
           websiteUrl: true, convertedVenueId: true, discoveryKey: true, discoveryVerifiedAt: true,
           identityVerifications: { orderBy: { verifiedAt: "desc" }, take: 3, include: { source: true } },
-        convertedVenue: { select: { name: true, address: true, city: true, managerUserId: true, _count: { select: { managerAccesses: true } } } }
+        convertedVenue: { select: { name: true, address: true, city: true, neighborhood: true, region: true, managerUserId: true, _count: { select: { managerAccesses: true } } } }
         } },
         evidences: { select: { id: true, sourceId: true, sourceUrl: true, observedAt: true, confidence: true, excerpt: true, source: { select: { type: true, eligibilityStatus: true, blockedByAdmin: true, metadata: true } } } }
     };
@@ -136,7 +139,16 @@ export async function listAcquisitionEventCandidates(req, res, next) {
         const curationView = acquisitionCurationView(current, readiness);
         if (classify && curationView !== view) continue;
         if (matched++ < offset) continue;
-        collected.push({ ...current, venueName: lead.venueName, discoveredVenue: Boolean(lead.discoveryKey),
+        const publishedEvent = current.publishedEvent;
+        const suggestedTimelineTitle = normalizeAcquisitionEventTitle({
+          title: item.title, date: item.eventDate, startTime: item.startTime, endTime: item.endTime,
+          venueName: lead.venueName, venue: lead.convertedVenue ?? lead
+        });
+        collected.push({ ...current, publishedEvent: publishedEvent ? { id: publishedEvent.id, status: publishedEvent.status } : null,
+          sourceTitle: publishedEvent?.title ?? item.title,
+          displayTitle: publishedEvent ? publicEventTitle(publishedEvent) : item.timelineTitle ?? suggestedTimelineTitle,
+          suggestedTimelineTitle: publishedEvent ? publicEventTitle({ ...publishedEvent, timelineTitle: null }) : suggestedTimelineTitle,
+          venueName: lead.venueName, discoveredVenue: Boolean(lead.discoveryKey),
           discoveryVerified: Boolean(lead.discoveryVerifiedAt), publicationEnabled, readiness, curationView });
         if (collected.length > limit) break;
       }
@@ -206,6 +218,23 @@ export async function publishAcquisitionEventCandidate(req, res, next) {
     res.status(status).json(result);
   } catch (error) {
     if (["P2034", "P2002"].includes(error?.code)) return res.status(409).json({ message: "O candidato mudou durante a operação. Atualize e tente novamente." });
+    next(error);
+  }
+}
+
+const timelineTitleSchema = z.object({
+  timelineTitle: z.string().trim().min(3).max(180).regex(/[\p{L}\p{N}]/u).regex(/^[^\r\n]+$/).nullable()
+}).strict();
+
+export async function updateAcquisitionEventTimelineTitle(req, res, next) {
+  try {
+    const id = z.string().uuid().parse(req.params.id);
+    const input = timelineTitleSchema.safeParse(req.body);
+    if (!input.success) return res.status(400).json({ message: "Informe um título de 3 a 180 caracteres." });
+    const { status, ...result } = await setAcquisitionTimelineTitle(prisma, id, req.user.id, input.data.timelineTitle);
+    res.status(status).json(result);
+  } catch (error) {
+    if (error?.code === "P2034") return res.status(409).json({ message: "O evento mudou durante a edição. Atualize e tente novamente." });
     next(error);
   }
 }

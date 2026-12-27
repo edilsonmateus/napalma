@@ -112,6 +112,38 @@ function DiscoveredVenueVerification({ leadId }) {
   </form>;
 }
 
+function TimelineTitleForm({ candidate }) {
+  const [title, setTitle] = useState(candidate.displayTitle);
+  const queryClient = useQueryClient();
+  const updateTitle = useMutation({
+    mutationFn: (timelineTitle) => api.patch(`/acquisition/event-candidates/${candidate.id}/timeline-title`, { timelineTitle }),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["acquisition-event-candidates"] }),
+        queryClient.invalidateQueries({ queryKey: ["events"] }),
+        queryClient.invalidateQueries({ queryKey: ["public-event-detail", candidate.publishedEvent?.id] }),
+        queryClient.invalidateQueries({ queryKey: ["my-radar"] })
+      ]);
+    }
+  });
+  const trimmed = title.trim();
+  return <form className="acquisition-candidate-review-form" onSubmit={(event) => {
+    event.preventDefault();
+    updateTitle.mutate(trimmed);
+  }}>
+    <small>Título da fonte <strong>{candidate.sourceTitle}</strong></small>
+    <label>Título na timeline<input value={title} onChange={(event) => setTitle(event.target.value)} minLength={3} maxLength={180} required /></label>
+    <div className="acquisition-source-actions">
+      <button type="submit" className="chip" disabled={updateTitle.isPending || trimmed.length < 3 || trimmed === candidate.displayTitle}>Salvar título</button>
+      {candidate.timelineTitle ? <button type="button" className="chip" disabled={updateTitle.isPending} onClick={() => updateTitle.mutate(null, {
+        onSuccess: () => setTitle(candidate.suggestedTimelineTitle)
+      })}>Restaurar título automático</button> : null}
+    </div>
+    {updateTitle.isError ? <p role="alert">{updateTitle.error.response?.data?.message || "Não foi possível salvar o título."}</p> : null}
+    {updateTitle.isSuccess ? <small role="status">Título salvo.</small> : null}
+  </form>;
+}
+
 function CandidateEditorialReview({ candidate, onReview, onCurate, saving }) {
   const prior = candidate.editorialResult?.manualReview;
   const [expanded, setExpanded] = useState(false);
@@ -140,7 +172,7 @@ function CandidateEditorialReview({ candidate, onReview, onCurate, saving }) {
   return <article className="garimpeiro-result-card">
     <div className="garimpeiro-result-summary">
       <div className="garimpeiro-result-copy">
-        <h4>{candidate.title}</h4>
+        <h4>{candidate.displayTitle || candidate.title}</h4>
         <strong>{candidate.venueName}</strong>
         {candidate.discoveredVenue ? <small className={candidate.discoveryVerified ? undefined : "garimpeiro-result-warning"}>
           {candidate.discoveryVerified ? "Local verificado no Garimpeiro" : "Local descoberto · endereço a confirmar"}
@@ -169,6 +201,7 @@ function CandidateEditorialReview({ candidate, onReview, onCurate, saving }) {
     <div id={detailsId} hidden={!expanded}>
       <div className="acquisition-candidate-review garimpeiro-result-details">
       {candidate.discoveredVenue && !candidate.discoveryVerified ? <DiscoveredVenueVerification leadId={candidate.leadId} /> : null}
+        {expanded && candidate.displayTitle ? <TimelineTitleForm candidate={candidate} /> : null}
         <small>{candidate.endTime ? `Término às ${candidate.endTime}` : "Término não informado"}</small>
         <small>Editorial: {editorialDecisionLabels[result?.decision] || "Pendente"} · {editorialReasonLabels[result?.reason] || "análise em andamento"}{prior ? ` · Revisado em ${formatDateTime(prior.reviewedAt)}` : ""}</small>
         {prior?.reason ? <small>Justificativa da revisão: {prior.reason}</small> : null}
@@ -405,7 +438,7 @@ export default function GarimpeiroAdminPanel({ onToast }) {
       {queue.isError ? <p role="alert">Não foi possível carregar os candidatos. <button className="chip" type="button" onClick={() => queue.refetch()}>Tentar novamente</button></p> : null}
       {queue.isSuccess && !queue.data.items.length ? <p className="meta-line">Nenhum candidato neste filtro.</p> : null}
       {queue.data?.items.length ? <ul className="garimpeiro-result-list">
-        {queue.data.items.map((candidate) => <li key={`${candidate.id}-${candidate.updatedAt}`}>
+        {queue.data.items.map((candidate) => <li key={`${candidate.id}-${candidate.editorialResult?.manualReview?.reviewedAt || ""}`}>
           <CandidateEditorialReview candidate={candidate} onReview={handleCandidateReview} onCurate={handleCandidateCuration}
             saving={reviewCandidate.isPending || curateCandidate.isPending} />
         </li>)}

@@ -4,6 +4,7 @@ import { canManageEvent } from "../lib/access.control.js";
 import { formatPriceLabel, formatPriceSecondaryLabel } from "../utils/price.js";
 import { isVenuePubliclyEligible } from "../services/venueVisibility.service.js";
 import { isEventDemoVisible, publicEventDemoFilter } from "../services/demoEventVisibility.service.js";
+import { publicEventTitle } from "../services/acquisitionEventTitle.service.js";
 
 const querySchema = z.object({
   region: z.string().trim().min(1).optional(),
@@ -176,7 +177,7 @@ function mapEventPayload(event) {
   return {
     id: event.id,
     baseEventId: event.id,
-    title: event.title,
+    title: publicEventTitle(event),
     origin: event.isDemo ? "demo" : event.origin === "automated" ? "automated" : "manual",
     sourceUrl: event.origin === "automated" ? event.acquisitionSourceUrl : null,
     sourceObservedAt: event.origin === "automated" ? event.acquisitionObservedAt : null,

@@ -47,6 +47,23 @@ export async function publishAcquisitionCandidate(prisma, id, actorUserId) {
   }
 }
 
+export async function setAcquisitionTimelineTitle(prisma, id, actorUserId, timelineTitle) {
+  return withCandidate(prisma, id, async (tx, candidate) => {
+    const event = candidate.publishedEvent;
+    if (event && event.origin !== "automated") return { status: 409, reasons: ["invalid_event_origin"] };
+    if (timelineTitle !== candidate.timelineTitle) {
+      await tx.acquisitionEventCandidate.update({ where: { id }, data: { timelineTitle } });
+      if (event) await tx.event.update({ where: { id: event.id }, data: { timelineTitle } });
+      await tx.auditLog.create({ data: {
+        actorUserId, action: "acquisition.timeline_title_updated",
+        subjectType: event ? "event" : "acquisition_event_candidate", subjectId: event?.id ?? id,
+        metadata: { candidateId: id, previousTitle: candidate.timelineTitle, timelineTitle }
+      } });
+    }
+    return { status: 200, timelineTitle };
+  });
+}
+
 function publishCandidate(prisma, id, actorUserId) {
   return withCandidate(prisma, id, async (tx, candidate) => {
     if (candidate.reimportBlockedAt) return { status: 409, reasons: ["reimport_blocked"] };
@@ -92,7 +109,7 @@ function publishCandidate(prisma, id, actorUserId) {
     const reportedEnd = startTimeKnown && payload.endTime ? saoPauloInstant(payload.date, payload.endTime) : null;
     const endDate = reportedEnd > startDate ? reportedEnd : null;
     const data = {
-      title: payload.title, type, tags: editorial.genres, startDate, startTimeKnown, endDate,
+      title: payload.title, timelineTitle: candidate.timelineTitle, type, tags: editorial.genres, startDate, startTimeKnown, endDate,
       ticketType: payload.price.type, priceMin: payload.price.min, priceMax: payload.price.max, ticketUrl: payload.ticketUrl,
       status: "confirmed", acquisitionSourceUrl: evidence.sourceUrl, acquisitionObservedAt: evidence.observedAt
     };
